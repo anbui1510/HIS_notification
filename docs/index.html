@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="robots" content="noindex" />
+    <title>Báo hội chẩn</title>
+    <meta name="theme-color" content="#0b6e5f" />
+    <meta name="apple-mobile-web-app-title" content="Hội chẩn" />
+    <link rel="manifest" href="manifest.json" />
+    <link rel="icon" href="icons/icon-192.png" />
+    <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <header>
+      <h1>Báo hội chẩn</h1>
+      <p id="state" role="status">Đang kiểm tra…</p>
+    </header>
+    <main>
+      <section id="step-home" hidden>
+        <h2>Thêm app ra màn hình chính</h2>
+        <p>iPhone và iPad chỉ cho nhận thông báo khi app nằm trên màn hình chính.</p>
+        <ol>
+          <li>Mở trang này bằng Safari, bấm nút Chia sẻ (ô vuông có mũi tên lên). Không thấy thì bấm “•••” trước.</li>
+          <li>Kéo xuống, chọn “Thêm vào MH chính”, rồi bấm “Thêm”.</li>
+          <li>Mở app từ biểu tượng Hội chẩn vừa thêm.</li>
+        </ol>
+      </section>
+
+      <section id="step-on" hidden>
+        <h2>Bật thông báo trên máy này</h2>
+        <p>Điện thoại sẽ báo khi khoa có phiếu mời: khoa nào mời, lúc mấy giờ, khẩn hay không.</p>
+        <button type="button" id="enable">Bật thông báo</button>
+        <p class="hint" id="install-hint" hidden>
+          Nên thêm app ra màn hình chính để dễ tìm lại: trong Chrome, bấm ⋮ rồi chọn “Thêm vào màn hình chính”.
+        </p>
+      </section>
+
+      <section id="step-blocked" hidden>
+        <h2>Thông báo đang bị chặn</h2>
+        <p>Vào Cài đặt của điện thoại, mục Thông báo, cho phép app Hội chẩn (hoặc trình duyệt), rồi mở lại app này.</p>
+      </section>
+
+      <section id="step-unsupported" hidden>
+        <h2>Trình duyệt này không nhận được thông báo</h2>
+        <p>Mở trang bằng Chrome trên Android, hoặc Safari trên iPhone từ iOS 16.4 trở lên.</p>
+      </section>
+
+      <p class="error" id="error" role="alert" hidden></p>
+
+      <section id="history" hidden>
+        <div id="history-list"></div>
+      </section>
+
+      <details id="pairing" hidden>
+        <summary>Mã kết nối của máy này</summary>
+        <p>Gửi mã này sang máy tính của khoa, dán vào phần cài đặt của tiện ích “Báo hội chẩn”.</p>
+        <textarea id="code" readonly rows="4" aria-label="Mã kết nối"></textarea>
+        <div class="actions">
+          <button type="button" id="share">Gửi mã</button>
+          <button type="button" id="copy" class="quiet">Chép mã</button>
+        </div>
+        <p class="hint">Ai có mã này gửi được thông báo tới máy bạn, nên chỉ gửi cho người quản lý máy của khoa.</p>
+      </details>
+
+      <div class="actions foot" id="foot" hidden>
+        <button type="button" id="clear" class="plain">Xóa danh sách</button>
+        <button type="button" id="disable" class="plain">Tắt thông báo trên máy này</button>
+      </div>
+    </main>
+    <script src="db.js"></script>
+    <script src="app.js"></script>
+  </body>
+</html>

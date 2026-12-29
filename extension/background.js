@@ -1,0 +1,433 @@
+import { parsePairingCode, sendPush, toB64u } from './lib/webpush.js';
+import {
+  bellMessage,
+  caseMessages,
+  checkBell,
+  compare,
+  dailyMessage,
+  problemMessage,
+  recoveredMessage,
+  settleUrgency,
+  testMessage,
+} from './lib/watch.js';
+
+const SCAN_MINUTES = 1;
+/** Có người vừa thao tác trong tab theo dõi thì chưa bấm tải lại, tránh cướp màn hình của họ. */
+const HANDS_OFF_MS = 2 * 60_000;
+/** Tải lại cả trang theo chu kỳ để phát hiện phiên đăng nhập hết hạn hoặc trang bị treo. */
+const FULL_RELOAD_MS = 15 * 60_000;
+/** Lỗi kéo dài hơn mức này mới báo về điện thoại. */
+const PROBLEM_MS = 3 * 60_000;
+/** Không quét được lâu hơn mức này (tắt máy, đóng Chrome) thì coi là gián đoạn. */
+const GAP_MS = 15 * 60_000;
+const OUTBOX_MS = 12 * 60 * 60_000;
+const DAILY_HOUR = 7;
+const MAX_PAGES = 10;
+
+const DEFAULTS = {
+  config: { url: '', department: 'Tim mạch', daily: true, enabled: false },
+  devices: [],
+  seen: {},
+  outbox: [],
+  health: { state: 'off', since: 0, alerted: false, lastOk: 0, lastDaily: '' },
+  bell: { told: 0, seen: 0, day: '' },
+  log: [],
+};
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/* ---------- Lưu trữ: mọi lần ghi xếp hàng để không ghi đè nhau ---------- */
+
+const load = () => chrome.storage.local.get(DEFAULTS);
+let writing = Promise.resolve();
+function update(change) {
+  const run = writing.then(async () => {
+    const patch = await change(await load());
+    if (patch) await chrome.storage.local.set(patch);
+  });
+  writing = run.catch(() => undefined);
+  return run;
+}
+
+/* ---------- Tab theo dõi ---------- */
+
+async function openTab(url) {
+  const windows = await chrome.windows.getAll({ windowTypes: ['normal'] });
+  if (windows.length) return chrome.tabs.create({ url, pinned: true, active: false, windowId: windows[0].id });
+  const win = await chrome.windows.create({ url, focused: false });
+  return chrome.tabs.update(win.tabs[0].id, { pinned: true });
+}
+
+async function watchTab(url) {
+  const { tabId } = await chrome.storage.session.get('tabId');
+  let tab = tabId ? await chrome.tabs.get(tabId).catch(() => null) : null;
+  let opened = false;
+  if (!tab) {
+    // Chrome mở lại phiên cũ thì dùng lại tab đã ghim, không mở thêm.
+    const pinned = await chrome.tabs.query({ pinned: true, url: `${new URL(url).origin}/*` }).catch(() => []);
+    tab = pinned[0] ?? null;
+    if (!tab) {
+      tab = await openTab(url);
+      opened = true;
+    }
+    await chrome.storage.session.set({ tabId: tab.id });
+  }
+  // Không để Chrome tự gỡ tab khỏi bộ nhớ.
+  await chrome.tabs.update(tab.id, { autoDiscardable: false }).catch(() => undefined);
+  return { tabId: tab.id, opened };
+}
+
+async function loaded(tabId) {
+  await sleep(500);
+  for (let i = 0; i < 60; i += 1) {
+    if ((await chrome.tabs.get(tabId)).status === 'complete') return;
+    await sleep(500);
+  }
+}
+
+/** Gọi một hàm của reader.js trong tab. Tab treo hoặc đang ở trang lỗi của Chrome thì báo lỗi. */
+async function ask(tabId, name) {
+  const run = (async () => {
+    await chrome.scripting.executeScript({ target: { tabId }, files: ['reader.js'] });
+    const [frame] = await chrome.scripting.executeScript({
+      target: { tabId },
+      func: (fn) => globalThis.__hcReader[fn](),
+      args: [name],
+    });
+    return frame.result;
+  })();
+  run.catch(() => undefined);
+  return Promise.race([
+    run,
+    sleep(10_000).then(() => {
+      throw new Error('Tab không phản hồi');
+    }),
+  ]);
+}
+
+async function go(tabId, url) {
+  await chrome.tabs.update(tabId, { url });
+  await loaded(tabId);
+}
+
+const isReady = (page) => page.total !== null && !(page.total > 0 && !page.rows.length && !page.unparsed);
+
+/** Đọc tới khi hai lần liền giống nhau, để không đọc lúc bảng đang tải dở. */
+async function settled(tabId, changedFrom = null) {
+  let before = null;
+  let page = null;
+  for (let i = 0; i < 10; i += 1) {
+    page = await ask(tabId, 'read');
+    const now = JSON.stringify(page);
+    if (now === before && now !== changedFrom && (page.login || isReady(page))) break;
+    before = now;
+    await sleep(1500);
+  }
+  return page;
+}
+
+async function readAllPages(tabId, mayClick = true) {
+  let page = await settled(tabId);
+  const all = { ...page, rows: [...page.rows], pages: 1 };
+  while (mayClick && page.hasNext && !page.login && all.pages < MAX_PAGES) {
+    if (!(await ask(tabId, 'nextPage'))) break;
+    await sleep(800);
+    const after = await settled(tabId, JSON.stringify(page));
+    const known = new Set(all.rows.map((r) => r.rawId));
+    const added = after.rows.filter((r) => !known.has(r.rawId));
+    if (!added.length) break;
+    all.rows.push(...added);
+    all.unparsed += after.unparsed;
+    all.pages += 1;
+    page = after;
+  }
+  return all;
+}
+
+async function readWebapp(url) {
+  const { tabId, opened } = await watchTab(url);
+  if (opened) await loaded(tabId);
+  let tab = await ask(tabId, 'probe').catch(() => null);
+  let reloaded = opened;
+  if (!tab) {
+    // Trang lỗi, tab bị treo, hoặc tab vừa được Chrome mở lại.
+    await go(tabId, url);
+    reloaded = true;
+    tab = await ask(tabId, 'probe');
+  }
+  const { pathname, hash } = new URL(url);
+  const route = pathname + hash;
+  const handsOff = tab.idleMs < HANDS_OFF_MS;
+  const away = tab.route !== route;
+  const { paged } = await chrome.storage.session.get('paged');
+  let extra = [];
+
+  if (handsOff) {
+    if (tab.login) return { state: 'login' };
+    if (away) return { state: 'busy' };
+  } else if (!reloaded) {
+    const usable = !tab.login && !away && !tab.touched;
+    const newDay = tab.loadedDay !== tab.today;
+    const stay = !paged && tab.ageMs <= FULL_RELOAD_MS;
+    const refreshed = usable && (stay || newDay) && (await ask(tabId, 'refresh'));
+    if (refreshed) await sleep(2500);
+    // Qua nửa đêm: bảng còn lọc theo ngày cũ, xem nốt một lần rồi mới mở sang ngày mới.
+    if (refreshed && newDay) {
+      const old = await readAllPages(tabId);
+      extra = settleUrgency(old.rows, old.urgentTotal);
+    }
+    if (!refreshed || newDay || !stay) await go(tabId, url);
+  }
+
+  const page = await readAllPages(tabId, !handsOff);
+  // Đã sang trang 2 trở đi thì lượt sau tải lại để quay về trang đầu.
+  await chrome.storage.session.set({ paged: page.pages > 1 });
+  if (page.login) return { state: 'login' };
+  const broken = page.route !== route || !isReady(page) || (page.unparsed > 0 && !page.rows.length);
+  const rows = [...extra, ...settleUrgency(page.rows, page.urgentTotal)];
+  return { ...page, rows, state: broken ? 'unreadable' : 'ok' };
+}
+
+/* ---------- Gửi ---------- */
+
+const message = (payload, devices) => ({
+  id: crypto.randomUUID(),
+  payload: { ...payload, at: Date.now() },
+  to: active(devices).map((d) => d.id),
+  at: Date.now(),
+});
+
+const logEntry = (id, payload, sent) => ({ id, at: Date.now(), title: payload.title, body: payload.body, sent });
+
+const active = (devices) => devices.filter((d) => d.status !== 'gone');
+
+/** Tin chưa tới được điện thoại nào thì giữ lại, lượt quét sau gửi tiếp. */
+async function flush() {
+  const { outbox, devices } = await load();
+  const results = await Promise.all(
+    outbox.flatMap((m) =>
+      m.to.map(async (deviceId) => {
+        const device = devices.find((d) => d.id === deviceId);
+        const sent = device ? await sendPush(device, m.payload) : { result: 'gone' };
+        return { messageId: m.id, deviceId, ...sent };
+      }),
+    ),
+  );
+  await update((now) => ({
+    outbox: now.outbox
+      .map((m) => ({
+        ...m,
+        to: m.to.filter(
+          (id) => !results.some((r) => r.messageId === m.id && r.deviceId === id && r.result !== 'retry'),
+        ),
+      }))
+      .filter((m) => m.to.length && Date.now() - m.at < OUTBOX_MS),
+    devices: now.devices.map((d) => {
+      const mine = results.filter((r) => r.deviceId === d.id);
+      if (!mine.length) return d;
+      if (mine.some((r) => r.result === 'gone')) return { ...d, status: 'gone' };
+      if (mine.some((r) => r.result === 'sent')) return { ...d, status: 'ok', lastOk: Date.now() };
+      return { ...d, status: 'error', detail: mine[0].status ?? mine[0].error ?? '' };
+    }),
+    log: now.log.map((entry) => ({
+      ...entry,
+      sent: entry.sent + results.filter((r) => r.messageId === entry.id && r.result === 'sent').length,
+    })),
+  }));
+}
+
+/** Gửi ngay một tin không cần giữ lại (tin thử, tin sự cố). Trả về số máy đã nhận. */
+async function sendNow(payload, only) {
+  const { devices } = await load();
+  const targets = only ? devices.filter((d) => d.id === only) : active(devices);
+  const m = message(payload, []);
+  const results = await Promise.all(
+    targets.map(async (d) => ({ id: d.id, ...(await sendPush(d, m.payload)) })),
+  );
+  const sent = results.filter((r) => r.result === 'sent').length;
+  await update((now) => ({
+    log: [logEntry(m.id, payload, sent), ...now.log].slice(0, 50),
+    devices: now.devices.map((d) => {
+      const r = results.find((x) => x.id === d.id);
+      if (!r) return d;
+      if (r.result === 'sent') return { ...d, status: 'ok', lastOk: Date.now() };
+      return { ...d, status: r.result === 'gone' ? 'gone' : 'error', detail: r.status ?? r.error ?? '' };
+    }),
+  }));
+  return sent;
+}
+
+/* ---------- Một lượt quét ---------- */
+
+async function hashRows(rows) {
+  let { salt } = await chrome.storage.local.get('salt');
+  if (!salt) {
+    salt = toB64u(crypto.getRandomValues(new Uint8Array(16)));
+    await chrome.storage.local.set({ salt });
+  }
+  return Promise.all(
+    rows.map(async ({ rawId, ...row }) => {
+      const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${salt}|${rawId}`));
+      return { ...row, key: toB64u(digest) };
+    }),
+  );
+}
+
+async function scan() {
+  const { config } = await load();
+  if (!config.enabled || !config.url) return;
+  chrome.power.requestKeepAwake('system');
+
+  let page;
+  try {
+    page = await readWebapp(config.url);
+  } catch (err) {
+    page = { state: 'unreachable', detail: String(err?.message ?? err) };
+  }
+
+  const now = Date.now();
+  const rows = await hashRows(page.rows ?? []);
+  let counts = null;
+  await update((s) => {
+    counts = compare(s.seen, rows, config.department, now);
+    // Chưa có điện thoại nào thì chưa đánh dấu là đã báo, để khi kết nối xong vẫn nhận được.
+    if (!active(s.devices).length) return null;
+    const payloads = caseMessages(counts.fresh, config.department);
+    const { bell, alert } = checkBell(s.bell, page.bell ?? null, counts, page.state === 'ok', new Date(now).toDateString());
+    if (alert) payloads.push(bellMessage(page.bell, config.department));
+    const messages = payloads.map((p) => message(p, s.devices));
+    return {
+      seen: counts.seen,
+      bell,
+      outbox: [...s.outbox, ...messages],
+      log: [...messages.map((m) => logEntry(m.id, m.payload, 0)).reverse(), ...s.log].slice(0, 50),
+    };
+  });
+  await flush();
+  await checkHealth(page, counts, now);
+  await showBadge();
+}
+
+async function checkHealth(page, counts, now) {
+  const { health, config, devices } = await load();
+  const reachable = active(devices).length > 0;
+  const ok = page.state === 'ok';
+  const next = {
+    ...health,
+    state: page.state,
+    detail: page.detail ?? '',
+    since: health.state === page.state ? health.since : now,
+    lastScan: now,
+    rows: page.rows?.length ?? 0,
+    total: page.total ?? null,
+    unparsed: page.unparsed ?? 0,
+    mine: counts.mine,
+    pending: counts.pending,
+  };
+  if (ok) {
+    next.failingSince = 0;
+    const interrupted = health.lastOk && (health.alerted || now - health.lastOk > GAP_MS);
+    if (!interrupted || !reachable || (await sendNow(recoveredMessage(health.lastOk)))) {
+      next.alerted = false;
+      next.lastOk = now;
+    }
+    const today = new Date(now).toDateString();
+    if (config.daily && new Date(now).getHours() >= DAILY_HOUR && health.lastDaily !== today) {
+      if (await sendNow(dailyMessage(config.department, counts.mine))) next.lastDaily = today;
+    }
+  } else {
+    next.failingSince = health.failingSince || now;
+    if (!health.alerted && now - next.failingSince >= PROBLEM_MS) {
+      if (await sendNow(problemMessage(page.state))) next.alerted = true;
+    }
+  }
+  await update((s) => ({ health: { ...s.health, ...next } }));
+}
+
+async function showBadge() {
+  const { config, health, devices } = await load();
+  const good = config.enabled && health.state === 'ok' && active(devices).length > 0;
+  await chrome.action.setBadgeBackgroundColor({ color: good ? '#0b6e5f' : '#c8102e' });
+  await chrome.action.setBadgeText({ text: !config.enabled ? '' : good ? String(health.pending ?? '') : '!' });
+}
+
+let scanning = null;
+const scanOnce = () => (scanning ??= scan().finally(() => (scanning = null)));
+
+/* ---------- Khởi động và trang cài đặt ---------- */
+
+async function schedule() {
+  const { config } = await load();
+  if (!config.enabled) {
+    await chrome.alarms.clear('scan');
+    chrome.power.releaseKeepAwake();
+  } else if (!(await chrome.alarms.get('scan'))) {
+    await chrome.alarms.create('scan', { delayInMinutes: 0.5, periodInMinutes: SCAN_MINUTES });
+  }
+  await showBadge();
+}
+
+chrome.alarms.onAlarm.addListener((alarm) => {
+  if (alarm.name === 'scan') return scanOnce();
+});
+chrome.runtime.onStartup.addListener(schedule);
+chrome.runtime.onInstalled.addListener(async ({ reason }) => {
+  await schedule();
+  if (reason === 'install') await chrome.runtime.openOptionsPage();
+});
+chrome.action.onClicked.addListener(() => chrome.runtime.openOptionsPage());
+
+const commands = {
+  async saveConfig(config) {
+    await update((s) => {
+      const changed = config.department !== undefined && config.department !== s.config.department;
+      return { config: { ...s.config, ...config }, ...(changed ? { seen: {} } : {}) };
+    });
+    await schedule();
+    if (config.enabled) void scanOnce();
+  },
+  async stop() {
+    await update((s) => ({ config: { ...s.config, enabled: false }, health: { ...DEFAULTS.health, lastDaily: s.health.lastDaily } }));
+    await schedule();
+    const { tabId } = await chrome.storage.session.get('tabId');
+    if (tabId) await chrome.tabs.remove(tabId).catch(() => undefined);
+  },
+  async scan() {
+    await scanOnce();
+  },
+  async addDevice({ name, code }) {
+    const device = { ...parsePairingCode(code), id: crypto.randomUUID(), name, status: 'new', addedAt: Date.now() };
+    await update((s) => ({
+      // Cùng một điện thoại gửi mã mới thì thay mã cũ.
+      devices: [...s.devices.filter((d) => d.endpoint !== device.endpoint), device],
+    }));
+    if (!(await sendNow(testMessage(), device.id))) {
+      throw new Error('Đã lưu điện thoại nhưng chưa gửi được tin thử. Xem trạng thái ở danh sách bên dưới.');
+    }
+    await showBadge();
+  },
+  async removeDevice(id) {
+    await update((s) => ({ devices: s.devices.filter((d) => d.id !== id) }));
+    await showBadge();
+  },
+  async testDevice(id) {
+    if (!(await sendNow(testMessage(), id))) throw new Error('Chưa gửi được tin thử tới máy này.');
+  },
+  async sample() {
+    const { config } = await load();
+    const { tabId } = await watchTab(config.url);
+    return ask(tabId, 'sample');
+  },
+};
+
+chrome.runtime.onMessage.addListener((request, _sender, reply) => {
+  const run = commands[request.command];
+  if (!run) return false;
+  run(request.data).then(
+    (data) => reply({ ok: true, data }),
+    (err) => reply({ ok: false, error: String(err?.message ?? err) }),
+  );
+  return true;
+});
+
+void schedule();

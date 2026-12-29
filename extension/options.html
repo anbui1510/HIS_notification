@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="utf-8" />
+    <title>Báo hội chẩn về điện thoại</title>
+    <link rel="icon" href="icons/icon-48.png" />
+    <link rel="stylesheet" href="options.css" />
+  </head>
+  <body>
+    <main>
+      <header id="status" data-tone="off" role="status">
+        <h1 id="status-title">Chưa theo dõi</h1>
+        <p id="status-detail"></p>
+        <button type="button" id="scan" class="quiet" hidden>Kiểm tra ngay</button>
+      </header>
+
+      <section aria-labelledby="h-source">
+        <h2 id="h-source">Trang cần theo dõi</h2>
+        <form id="config">
+          <label for="url">Địa chỉ trang Hội chẩn liên khoa</label>
+          <input id="url" name="url" type="url" required placeholder="http://…/briefing/consultations" />
+          <p class="hint">
+            Mở webapp, vào mục Hội chẩn liên khoa, chép nguyên địa chỉ trên thanh trình duyệt rồi dán vào đây.
+          </p>
+          <label for="department">Khoa nhận thông báo</label>
+          <input id="department" name="department" required />
+          <p class="hint">Viết đúng như webapp hiện ở mục “Khoa được mời”.</p>
+          <label class="check">
+            <input id="daily" name="daily" type="checkbox" />
+            Mỗi sáng sau 7 giờ gửi một tin xác nhận hệ thống vẫn chạy
+          </label>
+          <div class="actions">
+            <button type="submit" id="save">Bắt đầu theo dõi</button>
+            <button type="button" id="stop" class="quiet" hidden>Tắt theo dõi</button>
+          </div>
+          <p class="notice" id="config-notice" role="status"></p>
+        </form>
+      </section>
+
+      <section aria-labelledby="h-phones">
+        <h2 id="h-phones">Điện thoại nhận thông báo</h2>
+        <ul id="devices"></ul>
+        <form id="pair">
+          <label for="name">Tên người dùng máy</label>
+          <input id="name" required maxlength="60" placeholder="BS. trực" autocomplete="off" />
+          <label for="code">Mã kết nối gửi từ điện thoại</label>
+          <textarea id="code" required rows="4" placeholder="HC1-…" spellcheck="false"></textarea>
+          <div class="actions"><button type="submit">Kết nối điện thoại</button></div>
+          <p class="notice" id="pair-notice" role="status"></p>
+        </form>
+      </section>
+
+      <section aria-labelledby="h-log">
+        <h2 id="h-log">Đã gửi gần đây</h2>
+        <ol id="log"></ol>
+      </section>
+
+      <section aria-labelledby="h-sample">
+        <h2 id="h-sample">Khi không đọc được bảng</h2>
+        <p>
+          Tải khung trang để người sửa tiện ích xem. Tệp chỉ giữ các nhãn cố định như “Khoa được mời”; mọi chữ khác
+          thành “x”, mọi số thành “0”, nên không có tên hay mã hồ sơ.
+        </p>
+        <div class="actions"><button type="button" id="sample" class="quiet">Tải khung trang</button></div>
+        <p class="notice" id="sample-notice" role="status"></p>
+      </section>
+    </main>
+    <script type="module" src="options.js"></script>
+  </body>
+</html>

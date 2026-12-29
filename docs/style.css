@@ -1,0 +1,90 @@
+@font-face { font-family: 'Be Vietnam Pro'; font-weight: 400; font-display: swap; src: url(fonts/be-vietnam-pro-latin-400-normal.woff2) format('woff2'); }
+@font-face { font-family: 'Be Vietnam Pro'; font-weight: 700; font-display: swap; src: url(fonts/be-vietnam-pro-latin-700-normal.woff2) format('woff2'); }
+@font-face { font-family: 'Be Vietnam Pro'; font-weight: 400; font-display: swap; src: url(fonts/be-vietnam-pro-vietnamese-400-normal.woff2) format('woff2'); unicode-range: U+D, U+20, U+A0, U+102-103, U+110-111, U+128-129, U+168-169, U+1A0-1A1, U+1AF-1B0, U+300-301, U+303-304, U+306, U+308-309, U+31B, U+323, U+1EA0-1EF9, U+20AB; }
+@font-face { font-family: 'Be Vietnam Pro'; font-weight: 700; font-display: swap; src: url(fonts/be-vietnam-pro-vietnamese-700-normal.woff2) format('woff2'); unicode-range: U+D, U+20, U+A0, U+102-103, U+110-111, U+128-129, U+168-169, U+1A0-1A1, U+1AF-1B0, U+300-301, U+303-304, U+306, U+308-309, U+31B, U+323, U+1EA0-1EF9, U+20AB; }
+
+:root {
+  --ink: #14302b;
+  --soft: #52706a;
+  --line: #cfdedb;
+  --green: #0b6e5f;
+  --red: #c8102e;
+  color: var(--ink);
+  background: #fff;
+  font: 17px/1.5 'Be Vietnam Pro', system-ui, sans-serif;
+  -webkit-text-size-adjust: 100%;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body, h1, h2, h3, p, ol { margin: 0; }
+body { padding-bottom: env(safe-area-inset-bottom); }
+
+header {
+  background: var(--green);
+  color: #fff;
+  padding: calc(env(safe-area-inset-top) + 1.1rem) 1.25rem 1.1rem;
+}
+h1 { font-size: 1.5rem; line-height: 1.25; }
+main { max-width: 34rem; margin: 0 auto; padding: 0 1.25rem 2rem; }
+section { padding-top: 1.5rem; }
+h2 { font-size: 1.25rem; line-height: 1.3; margin-bottom: 0.5rem; }
+ol { padding-left: 1.4rem; margin-top: 0.75rem; }
+li + li { margin-top: 0.5rem; }
+li::marker { font-weight: 700; color: var(--green); }
+
+button {
+  font: inherit;
+  font-weight: 700;
+  min-height: 3rem;
+  padding: 0.6rem 1.25rem;
+  border: 2px solid var(--green);
+  border-radius: 6px;
+  background: var(--green);
+  color: #fff;
+}
+button.quiet { background: #fff; color: var(--green); }
+button.plain { background: none; border: 0; color: var(--soft); font-weight: 400; padding: 0; text-decoration: underline; text-underline-offset: 3px; }
+button:disabled { opacity: 0.55; }
+#enable { width: 100%; margin-top: 1.25rem; }
+:focus-visible { outline: 3px solid #f0b429; outline-offset: 2px; }
+.actions { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-top: 0.9rem; }
+.actions button:not(.plain) { flex: 1; }
+.foot { justify-content: space-between; margin-top: 2rem; }
+.hint { color: var(--soft); font-size: 0.9rem; margin-top: 0.9rem; }
+.error { color: var(--red); font-weight: 700; padding-top: 1.25rem; }
+
+/* Danh sách: giờ mời là thứ cần thấy đầu tiên, như bảng ghi ca trực. */
+#history h3 { font-size: 1rem; font-weight: 400; color: var(--soft); padding: 0.75rem 0 0.35rem; }
+#history h3:first-child { padding-top: 0; }
+.call {
+  display: grid;
+  grid-template-columns: 5.9rem 1fr;
+  align-items: baseline;
+  padding: 0.7rem 0;
+  border-top: 1px solid var(--line);
+}
+.call time { font-size: 1.85rem; line-height: 1.1; font-weight: 700; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+.call strong { font-size: 1.1rem; line-height: 1.3; }
+.call span { grid-column: 2; color: var(--soft); font-size: 0.95rem; }
+.call.urgent { background: var(--red); color: #fff; border-color: var(--red); margin: 0 -1.25rem; padding-inline: 1.25rem; }
+.call.urgent span { color: #fff; font-weight: 700; }
+.note { padding: 0.7rem 0; border-top: 1px solid var(--line); font-size: 0.95rem; }
+.note strong { display: block; }
+.note time { color: var(--soft); }
+.waiting { color: var(--soft); }
+
+details { margin-top: 1.75rem; border-top: 1px solid var(--line); padding-top: 1rem; }
+summary { font-weight: 700; min-height: 2.5rem; }
+textarea {
+  width: 100%;
+  margin-top: 0.75rem;
+  padding: 0.7rem;
+  border: 1px solid #8aa8a2;
+  border-radius: 6px;
+  font: inherit;
+  font-size: 0.8rem;
+  line-height: 1.4;
+  color: inherit;
+  word-break: break-all;
+  resize: none;
+}
