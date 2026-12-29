@@ -117,6 +117,27 @@ export const caseAlert = (r, now) => ({
   at: now,
 });
 
+/** Ca khẩn đứng trước, rồi tới phiếu mới nhất. */
+export const sortAlerts = (alerts) =>
+  [...alerts].sort((a, b) => Number(b.urgent === true) - Number(a.urgent === true) || b.at - a.at);
+
+export function alertsTitle(alerts, department) {
+  const cases = alerts.filter((a) => a.kind === 'case');
+  if (!cases.length) return 'Cần xem lại phần báo hội chẩn';
+  const urgent = cases.filter((a) => a.urgent).length;
+  return `${urgent ? `${urgent} ca KHẨN. ` : ''}Khoa ${department} có ${cases.length} phiếu mời hội chẩn`;
+}
+
+/** Thông báo của Windows chỉ hiện được vài dòng; nhiều hơn thì phải mở cửa sổ nổi để xem đủ. */
+export const TOAST_LINES = 3;
+export function toastText(alerts) {
+  const lines = sortAlerts(alerts)
+    .slice(0, TOAST_LINES)
+    .map((a) => (a.kind === 'notice' ? a.body : `${a.time} ${a.from}${a.urgent ? ' (KHẨN)' : ''}`));
+  const more = alerts.length - lines.length;
+  return [...lines, ...(more > 0 ? [`và ${more} phiếu khác`] : [])].join('\n');
+}
+
 export const noticeAlert = (key, { title, body }, now) => ({ key, kind: 'notice', title, body, urgent: false, at: now });
 
 /** Thêm dòng mới; trùng phiếu thì thay dòng cũ (phiếu vừa chuyển thành khẩn). */

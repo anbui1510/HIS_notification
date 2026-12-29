@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { test } from 'node:test';
 import { encrypt, fromB64u, isPushServiceUrl, parsePairingCode, PUSH_ORIGINS, toB64u, vapidHeader } from '../extension/lib/webpush.js';
-import { caseMessages, checkBell, compare, MAX_SEPARATE, settleUrgency } from '../extension/lib/watch.js';
+import { alertsTitle, caseAlert, caseMessages, checkBell, compare, MAX_SEPARATE, settleUrgency, toastText } from '../extension/lib/watch.js';
 import { makePhone } from './phone.js';
 
 const HOUR = 3_600_000;
@@ -138,4 +138,10 @@ test('bản cài mặc định không có quyền liên lạc với máy chủ n
   const manifest = JSON.parse(fs.readFileSync(new URL('../extension/manifest.json', import.meta.url)));
   assert.equal(manifest.host_permissions, undefined);
   assert.ok(PUSH_ORIGINS.every((o) => isPushServiceUrl(o.replace('*.', 'a.').replace('*', 'x'))));
+});
+
+test('thông báo của Windows: ca khẩn trước, quá 3 phiếu thì ghi còn bao nhiêu', () => {
+  const alerts = ['08:00', '09:00', '10:00', '11:00'].map((time, i) => caseAlert(row(time, { time, urgent: i === 0 }), i));
+  assert.equal(alertsTitle(alerts, 'Tim mạch'), '1 ca KHẨN. Khoa Tim mạch có 4 phiếu mời hội chẩn');
+  assert.equal(toastText(alerts), '08:00 Hồi sức Ngoại (KHẨN)\n11:00 Hồi sức Ngoại\n10:00 Hồi sức Ngoại\nvà 1 phiếu khác');
 });

@@ -4,7 +4,7 @@ Webapp hội chẩn của bệnh viện chỉ hiện số đỏ ở biểu tư�
 **Hội chẩn liên khoa** đang mở trên máy tính của khoa, và báo ngay trên máy đó khi khoa có phiếu mời mới:
 
 - **Kêu chuông** qua loa máy tính. Ca khẩn có tiếng riêng, kêu lặp lại tới khi có người bấm “Đã nhận”.
-- **Hiện cửa sổ nổi** ghi khoa mời, giờ mời, khẩn hay không. Không hiện tên bệnh nhân.
+- **Hiện cửa sổ nổi và thông báo của Windows** ghi khoa mời, giờ mời, khẩn hay không. Không hiện tên bệnh nhân.
 
 Mặc định tiện ích không gửi gì ra khỏi máy và không cần Internet. Phần [gửi về điện thoại](#gửi-thêm-về-điện-thoại-tùy-chọn)
 là tùy chọn, chỉ dùng khi phòng CNTT cho phép.
@@ -20,7 +20,8 @@ là tùy chọn, chỉ dùng khi phòng CNTT cho phép.
    đặt.
 5. Kiểm tra ô **Khoa cần báo**, bấm **Bắt đầu theo dõi → Cho phép**. Một tab được ghim ở đầu cửa sổ Chrome: đừng đóng tab
    này; cần dùng webapp thì mở tab khác.
-6. Bấm **Thử ca thường** và **Thử ca khẩn** để chỉnh loa.
+6. Mở Word hay ứng dụng khác che Chrome đi, rồi bấm **Thử ca khẩn** để chỉnh loa và xem thông báo có hiện lên trên
+   không. Nếu không, xem [phần dưới](#khi-không-thấy-báo-hiện-lên).
 7. Đối chiếu số phiếu ghi ở đầu trang cài đặt với webapp.
 
 Để máy chạy liên tục: đặt Chrome tự mở cùng Windows (`Win + R` → `shell:startup` → chép lối tắt Chrome vào đó). Tiện ích
@@ -47,9 +48,26 @@ nguyên.
 **Khi máy tắt, Chrome đóng hoặc loa tắt tiếng thì không có báo nào.** Biểu tượng tiện ích hiện dấu `!` đỏ khi không theo
 dõi được. Đây là công cụ nhắc thêm, không thay cho việc xem webapp và gọi điện khi có ca khẩn.
 
+## Khi không thấy báo hiện lên
+
+Tiện ích báo bằng ba đường cùng lúc, vì mỗi đường có lúc bị che:
+
+| Đang làm gì trên máy | Cửa sổ nổi | Thông báo của Windows | Chuông |
+| --- | --- | --- | --- |
+| Dùng Chrome, ở trang khác | Hiện lên trên | Có | Có |
+| Dùng ứng dụng khác (Word, Excel…) | Có thể nằm sau, nháy ở thanh tác vụ | Hiện ở góc phải dưới | Có |
+| Thu nhỏ Chrome | Có thể nằm sau, nháy ở thanh tác vụ | Hiện ở góc phải dưới | Có |
+| Màn hình tắt hoặc khóa máy | Không thấy | Không thấy | Có |
+| Đóng hẳn Chrome | Không | Không | Không |
+
+Thông báo của Windows chỉ hiện khi Windows cho phép: **Settings → System → Notifications**, bật **Google Chrome**, và tắt
+**Focus assist / Do not disturb**. Ca khẩn chưa ai nhận thì mỗi phút thông báo hiện lại một lần.
+
+Loa có dấu chéo đỏ ở góc phải dưới màn hình là máy chưa có loa hoặc đang tắt tiếng: chuông sẽ không nghe được.
+
 ## Dữ liệu bệnh nhân
 
-- **Hiện trên cửa sổ nổi và lưu ở “Đã báo gần đây”:** tên khoa mời, ngày giờ mời, mức khẩn.
+- **Hiện trên cửa sổ nổi, thông báo của Windows, và lưu ở “Đã báo gần đây”:** tên khoa mời, ngày giờ mời, mức khẩn.
 - **Không hiện, không lưu, không gửi:** họ tên, mã hồ sơ, ngày sinh, chẩn đoán, vấn đề mời hội chẩn.
 - **Lưu trên máy khoa:** mã băm của từng phiếu để khỏi báo trùng, tự xóa sau 7 ngày.
 - Tiện ích chỉ có quyền đọc địa chỉ webapp mà bạn bấm “Cho phép”. Bản cài mặc định không có quyền liên lạc với máy chủ

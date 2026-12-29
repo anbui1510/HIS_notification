@@ -1,4 +1,6 @@
 /** Cửa sổ nổi trên máy khoa. Đóng bằng dấu X thì lượt quét sau mở lại; phải bấm "Đã nhận" mới tắt. */
+import { alertsTitle, sortAlerts } from './lib/watch.js';
+
 const $ = (id) => document.getElementById(id);
 
 function el(tag, text, className = '') {
@@ -31,16 +33,9 @@ function row(alert) {
 
 async function render() {
   const { alerts = [], config } = await chrome.storage.local.get(['alerts', 'config']);
-  const cases = alerts.filter((a) => a.kind === 'case');
-  const urgent = cases.filter((a) => a.urgent).length;
-  document.body.classList.toggle('urgent', urgent > 0);
-  $('title').textContent = !cases.length
-    ? 'Cần xem lại phần báo hội chẩn'
-    : `${urgent ? `${urgent} ca KHẨN. ` : ''}Khoa ${config.department} có ${cases.length} phiếu mời hội chẩn`;
-  document.title = $('title').textContent;
-  // Ca khẩn đứng trước, rồi tới phiếu mới nhất.
-  const ordered = [...alerts].sort((a, b) => Number(b.urgent === true) - Number(a.urgent === true) || b.at - a.at);
-  $('alerts').replaceChildren(...ordered.map(row));
+  document.body.classList.toggle('urgent', alerts.some((a) => a.urgent));
+  document.title = $('title').textContent = alertsTitle(alerts, config.department);
+  $('alerts').replaceChildren(...sortAlerts(alerts).map(row));
   $('ack-all').hidden = alerts.length < 2;
   $('ack-all').onclick = () => ack(alerts.map((a) => a.key));
   $('open').onclick = async () => {

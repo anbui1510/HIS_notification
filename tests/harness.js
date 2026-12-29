@@ -67,6 +67,7 @@ export async function startAll() {
   return Object.assign(h, {
     context,
     settings,
+    worker: () => context.serviceWorkers()[0],
     read: () => h.inbox.map((m) => phone.decrypt(m.raw)),
     titles: () => h.read().map((m) => m.title),
     store: () => settings.evaluate(() => chrome.storage.local.get()),

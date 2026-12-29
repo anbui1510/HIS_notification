@@ -28,16 +28,20 @@ const sound = () =>
     return page ? chrome.runtime.sendMessage({ to: 'sound', ask: true }) : null;
   });
 
+const toast = () => h.settings.evaluate(async () => Object.keys(await chrome.notifications.getAll()));
+
 test('phiếu mới: hiện cửa sổ nổi và kêu một lần; bấm Đã nhận thì đóng', async () => {
   const page = await openPopup();
   const [only, ...others] = await rows(page);
   assert.match(only, /^06:51 Hồi sức Ngoại Không khẩn, mời ngày \d\d\/\d\d Đã nhận$/);
   assert.equal(others.length, 0);
   assert.equal(await page.textContent('#title'), 'Khoa Tim mạch có 1 phiếu mời hội chẩn');
+  assert.deepEqual(await toast(), ['alerts'], 'có thêm thông báo của Windows');
   const { played, looping, state } = await sound();
   assert.deepEqual({ played, looping, state }, { played: 1, looping: false, state: 'running' });
   await Promise.all([page.waitForEvent('close'), page.click('#alerts button')]);
   assert.equal((await h.store()).alerts.length, 0);
+  assert.deepEqual(await toast(), []);
   await h.settings.waitForFunction(() => /Đã nhận trên máy khoa lúc/.test(document.getElementById('log').textContent));
   await h.scan();
   assert.equal(popup(), undefined, 'không báo lại phiếu đã nhận');
@@ -55,6 +59,15 @@ test('ca khẩn: kêu lặp lại; đóng bằng dấu X thì mở lại; bấm 
   const again = await openPopup();
   await Promise.all([again.waitForEvent('close'), again.click('#alerts button')]);
   assert.equal((await sound())?.looping ?? false, false);
+});
+
+test('bấm "Đã nhận" ngay trên thông báo của Windows', async () => {
+  h.app.invites.push(invite({ time: '09:45', from: 'Thận', ...HEART }));
+  await h.scan();
+  const page = await openPopup();
+  await Promise.all([page.waitForEvent('close'), h.worker().evaluate(() => chrome.notifications.onButtonClicked.dispatch('alerts', 1))]);
+  assert.equal((await h.store()).alerts.length, 0);
+  assert.deepEqual(await toast(), []);
 });
 
 test('nhiều phiếu cùng lúc: một cửa sổ, ca khẩn đứng đầu; đã hội chẩn thì tự biến mất', async () => {

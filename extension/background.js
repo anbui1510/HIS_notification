@@ -1,5 +1,6 @@
 import { explainFailure, parsePairingCode, sendPush, toB64u } from './lib/webpush.js';
 import {
+  alertsTitle,
   bellMessage,
   caseAlert,
   caseMessages,
@@ -12,6 +13,8 @@ import {
   recoveredMessage,
   settleUrgency,
   testMessage,
+  TOAST_LINES,
+  toastText,
 } from './lib/watch.js';
 
 const SCAN_MINUTES = 1;
@@ -390,14 +393,14 @@ async function checkHealth(page, counts, now) {
 
 /** Mở (hoặc đưa lên trước) cửa sổ nổi và phát chuông cho khớp với các phiếu chưa ai bấm "Đã nhận". */
 let showing = Promise.resolve();
-function showAlerts(isNew) {
+function showAlerts(isNew, bringUp = isNew) {
   // Xếp hàng để hai lượt gần nhau không mở hai cửa sổ.
-  const run = showing.then(() => showAlertsNow(isNew));
+  const run = showing.then(() => showAlertsNow(isNew, bringUp));
   showing = run.catch(() => undefined);
   return run;
 }
 
-async function showAlertsNow(isNew) {
+async function showAlertsNow(isNew, bringUp) {
   const { alerts, config } = await load();
   const [open] = await chrome.runtime.getContexts({
     contextTypes: ['TAB'],
@@ -405,16 +408,48 @@ async function showAlertsNow(isNew) {
   });
   if (!config.local || !alerts.length) {
     await ring({ urgent: false });
+    await chrome.notifications.clear(TOAST);
     if (open) await chrome.windows.remove(open.windowId).catch(() => undefined);
     return;
   }
   if (!open) {
     await chrome.windows.create({ url: 'alert.html', type: 'popup', width: 640, height: 480, focused: true });
-  } else if (isNew) {
+  } else if (bringUp) {
     await chrome.windows.update(open.windowId, { focused: true, drawAttention: true, state: 'normal' });
   }
-  await ring({ urgent: alerts.some((a) => a.urgent === true), chime: isNew });
+  const urgent = alerts.some((a) => a.urgent === true);
+  await ring({ urgent, chime: isNew });
+  // Vừa bấm "Xem" trên thông báo thì không bật lại chính nó.
+  if (isNew || (urgent && !bringUp)) await toast(alerts, config.department);
 }
+
+/**
+ * Thông báo của Windows, hiện đè lên mọi ứng dụng. Cần thêm vì khi người dùng đang ở ứng dụng khác,
+ * Windows có thể không cho cửa sổ của Chrome nhảy lên trước. Ca khẩn chưa ai nhận thì mỗi phút hiện lại.
+ */
+const TOAST = 'alerts';
+async function toast(alerts, department) {
+  const see = { title: 'Xem' };
+  await chrome.notifications
+    .create(TOAST, {
+      type: 'basic',
+      iconUrl: 'icons/icon-128.png',
+      title: alertsTitle(alerts, department),
+      message: toastText(alerts),
+      // Chỉ cho nhận ngay khi thông báo đã ghi đủ mọi phiếu.
+      buttons: alerts.length <= TOAST_LINES ? [see, { title: 'Đã nhận' }] : [see],
+      priority: 2,
+      requireInteraction: true,
+      silent: true,
+    })
+    .catch(() => undefined);
+}
+
+chrome.notifications.onClicked.addListener(() => showAlerts(false, true));
+chrome.notifications.onButtonClicked.addListener(async (_id, index) => {
+  if (index === 0) return showAlerts(false, true);
+  await commands.ack((await load()).alerts.map((a) => a.key));
+});
 
 async function ring({ urgent, chime = false }) {
   const [page] = await chrome.runtime.getContexts({ contextTypes: ['OFFSCREEN_DOCUMENT'] });
@@ -492,6 +527,8 @@ const commands = {
       alerts: s.alerts.filter((a) => !keys.includes(a.key)),
       log: s.log.map((e) => (!e.ackAt && e.keys?.some((k) => keys.includes(k)) ? { ...e, ackAt: Date.now() } : e)),
     }));
+    // Thông báo cũ còn ghi phiếu vừa nhận; ca khẩn còn lại sẽ có thông báo mới.
+    await chrome.notifications.clear(TOAST);
     await showAlerts(false);
   },
   async testAlert(urgent) {
