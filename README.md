@@ -22,7 +22,8 @@ là tùy chọn, chỉ dùng khi phòng CNTT cho phép.
    này; cần dùng webapp thì mở tab khác.
 6. Mở Word hay ứng dụng khác che Chrome đi, rồi bấm **Thử ca khẩn** để chỉnh loa và xem thông báo có hiện lên trên
    không. Nếu không, xem [phần dưới](#khi-không-thấy-báo-hiện-lên).
-7. Đối chiếu số phiếu ghi ở đầu trang cài đặt với webapp.
+7. Để yên máy vài phút rồi xem đầu trang cài đặt: giờ ở dòng **Kiểm tra lúc…** phải tự nhảy mỗi một, hai phút, và ghi **đọc
+   đủ …/…** với con số bằng ô **Tổng lượt mời** của webapp.
 
 Để máy chạy liên tục: đặt Chrome tự mở cùng Windows (`Win + R` → `shell:startup` → chép lối tắt Chrome vào đó). Tiện ích
 giữ cho máy không ngủ. Màn hình vẫn tắt theo cài đặt của Windows; lúc đó chỉ nghe được chuông.
@@ -41,7 +42,11 @@ nguyên.
 - Tên khoa phải khớp trọn: “Tim mạch” không nhận phiếu của “Ngoại Lồng ngực – Tim mạch”.
 - Chỉ ghi “Không khẩn” khi khớp với ô **Ca khẩn** của webapp; không chắc thì ghi “Chưa rõ mức khẩn”.
 - So thêm với số ở chuông. Chuông nhiều hơn bảng thì vẫn báo, kèm lời nhắc mở webapp.
-- Có người thao tác trong tab theo dõi thì chờ 2 phút mới tải lại.
+- Có người thao tác trong tab theo dõi thì chờ 2 phút mới tải lại. Dùng lâu hơn 3 phút thì tiện ích nhường hẳn tab đó và
+  ghim một tab khác để theo dõi tiếp.
+- Webapp cài dạng app (cửa sổ riêng) vẫn dùng được, miễn là cài từ chính Chrome có tiện ích này. Tiện ích không đọc cửa
+  sổ app mà đọc tab ghim riêng; đóng hết cửa sổ Chrome thường mà app còn mở thì nó tự mở lại một cửa sổ thu nhỏ.
+- Cài trên nhiều máy thì mỗi máy báo riêng: bấm “Đã nhận” ở máy này không tắt chuông ở máy kia.
 - Webapp đăng xuất, không mở được hoặc đổi giao diện thì sau khoảng 3 phút cửa sổ nổi nhắc kiểm tra, và nhắc lại mỗi 30
   phút cho tới khi chạy lại.
 

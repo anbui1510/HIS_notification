@@ -111,3 +111,18 @@ test('nút thử chuông; tắt theo dõi thì đóng hết; không gửi gì ra
   assert.equal(h.inbox.length, 0);
   assert.equal((await h.store()).outbox.length, 0);
 });
+
+test('không ai bấm gì, chỉ còn cửa sổ app: tới giờ tự đọc và báo phiếu mới', async () => {
+  await h.command('saveConfig', { enabled: true });
+  await h.scan();
+  // Webapp cài dạng app chạy trong cửa sổ riêng; ở đây thay bằng cửa sổ kiểu popup. Đóng cả trang cài đặt và tab theo dõi.
+  await h.worker().evaluate(async () => {
+    await chrome.windows.create({ url: 'http://giaoban.test/briefing/consultations', type: 'popup' });
+    for (const w of await chrome.windows.getAll({ windowTypes: ['normal'] })) await chrome.windows.remove(w.id);
+  });
+  h.app.invites.push(invite({ time: '11:49', from: 'Nội tiết', urgent: true, ...HEART }));
+  await h.worker().evaluate(() => chrome.alarms.create('scan', { delayInMinutes: 0.02, periodInMinutes: 1 }));
+  const deadline = Date.now() + 40_000;
+  while (!popup() && Date.now() < deadline) await new Promise((r) => setTimeout(r, 200));
+  assert.match((await rows(await openPopup()))[0], /^11:49 Nội tiết Ca KHẨN/);
+});

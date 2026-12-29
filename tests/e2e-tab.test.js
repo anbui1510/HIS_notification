@@ -38,6 +38,30 @@ test('có người đang dùng tab theo dõi: không tải lại trang của h�
   await tab.reload();
 });
 
+test('dùng tab theo dõi lâu: nhường tab đó, mở tab khác và không sót phiếu ở trang sau', async () => {
+  await h.scan();
+  const mine = h.watchedTab();
+  h.app.invites = [...Array.from({ length: 4 }, () => invite()), invite({ time: '11:49', from: 'Sơ sinh', ...HEART })];
+  await mine.mouse.click(5, 5);
+  await h.scan();
+  assert.equal(h.inbox.length, 0, 'mới dùng thì chờ, chưa giành tab');
+  await h.settings.evaluate(() => chrome.storage.session.set({ lastFull: Date.now() - 4 * 60_000 }));
+  await mine.mouse.click(5, 5);
+  await h.scan();
+  assert.match(h.read()[0].title, /Sơ sinh/);
+  assert.equal(await mine.locator('#hc-watch-banner').count(), 0);
+  const tabs = await h.settings.evaluate(() => chrome.tabs.query({ url: 'http://giaoban.test/*' }));
+  assert.deepEqual(tabs.map((t) => t.pinned).sort(), [false, true]);
+  const { health } = await h.store();
+  assert.deepEqual([health.rows, health.total, health.pending], [5, 5, 1]);
+  await mine.close();
+});
+
+test('địa chỉ dán vào còn bộ lọc và mã hồ sơ: bỏ đi, chỉ giữ địa chỉ trang', async () => {
+  await h.command('saveConfig', { url: 'http://giaoban.test/briefing/consultations?invitedDept=X&keyword=0000012' });
+  assert.equal((await h.store()).config.url, 'http://giaoban.test/briefing/consultations');
+});
+
 test('đóng nhầm tab theo dõi: tự mở lại', async () => {
   await h.watchedTab().close();
   await h.scan();

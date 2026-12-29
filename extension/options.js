@@ -37,7 +37,7 @@ function renderStatus({ config, health = {}, devices = [] }) {
   const usable = devices.filter((d) => d.status !== 'gone');
   let tone = 'ok';
   let title = `Đang theo dõi cho khoa ${config?.department}`;
-  let detail = `Kiểm tra lúc ${time(health.lastScan)}: đọc được ${health.rows} phiếu hôm nay, ${health.mine} phiếu mời khoa, ${health.pending} phiếu chưa hội chẩn.`;
+  let detail = `Kiểm tra lúc ${time(health.lastScan)}: đọc ${health.total === health.rows ? `đủ ${health.rows}/${health.total}` : `được ${health.rows}`} phiếu hôm nay, ${health.mine} phiếu mời khoa, ${health.pending} phiếu chưa hội chẩn.`;
   if (!config?.enabled) {
     tone = 'off';
     title = 'Chưa theo dõi';

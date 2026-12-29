@@ -190,7 +190,7 @@ globalThis.__hcReader = (() => {
     const bar = document.createElement('div');
     bar.id = 'hc-watch-banner';
     bar.textContent =
-      'Tab này đang được dùng để báo hội chẩn về điện thoại. Xin đừng đóng; cần dùng webapp thì mở tab khác.';
+      'Tab này đang được dùng để báo hội chẩn. Xin đừng đóng; cần dùng webapp thì mở tab khác.';
     bar.style.cssText =
       'position:fixed;left:0;right:0;bottom:0;z-index:2147483647;padding:6px 12px;background:#0b5c4f;color:#fff;font:600 13px/1.4 system-ui,sans-serif;text-align:center;pointer-events:none';
     // Đặt ngoài <body> để không lẫn vào phần chữ đang đọc.
@@ -209,6 +209,11 @@ globalThis.__hcReader = (() => {
         loadedDay: localDay(performance.timeOrigin),
         today: localDay(Date.now()),
       };
+    },
+
+    /** Trả tab lại cho người đang dùng. */
+    release() {
+      document.getElementById('hc-watch-banner')?.remove();
     },
 
     refresh() {

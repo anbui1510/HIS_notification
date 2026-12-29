@@ -21,6 +21,8 @@ const SCAN_MINUTES = 1;
 /** Có người vừa thao tác trong tab theo dõi thì chưa bấm tải lại, tránh cướp màn hình của họ. */
 const HANDS_OFF_MS = 2 * 60_000;
 /** Tải lại cả trang theo chu kỳ để phát hiện phiên đăng nhập hết hạn hoặc trang bị treo. */
+/** Có người dùng tab theo dõi lâu hơn chừng này thì nhường hẳn tab đó, mở tab khác để theo dõi tiếp. */
+const GIVE_UP_TAB_MS = 3 * 60_000;
 const FULL_RELOAD_MS = 15 * 60_000;
 /** Lỗi kéo dài hơn mức này mới báo về điện thoại. */
 const PROBLEM_MS = 3 * 60_000;
@@ -66,7 +68,8 @@ function update(change) {
 async function openTab(url) {
   const windows = await chrome.windows.getAll({ windowTypes: ['normal'] });
   if (windows.length) return chrome.tabs.create({ url, pinned: true, active: false, windowId: windows[0].id });
-  const win = await chrome.windows.create({ url, focused: false });
+  // Chỉ còn cửa sổ app (webapp cài dạng app): mở cửa sổ thu nhỏ để không chắn việc đang làm.
+  const win = await chrome.windows.create({ url, state: 'minimized' });
   return chrome.tabs.update(win.tabs[0].id, { pinned: true });
 }
 
@@ -117,6 +120,12 @@ async function ask(tabId, name) {
   ]);
 }
 
+/** Bỏ phần "?…" của địa chỉ: webapp ghi bộ lọc và mã hồ sơ vào đó, dùng lại sẽ sót phiếu. */
+function pageOnly(address) {
+  const { origin, pathname, hash } = new URL(address);
+  return origin + pathname + hash;
+}
+
 async function go(tabId, url) {
   await chrome.tabs.update(tabId, { url });
   await loaded(tabId);
@@ -156,8 +165,9 @@ async function readAllPages(tabId, mayClick = true) {
   return all;
 }
 
-async function readWebapp(url) {
-  const { tabId, opened } = await watchTab(url);
+async function readWebapp(address) {
+  const url = pageOnly(address);
+  let { tabId, opened } = await watchTab(url);
   if (opened) await loaded(tabId);
   let tab = await ask(tabId, 'probe').catch(() => null);
   let reloaded = opened;
@@ -169,9 +179,19 @@ async function readWebapp(url) {
   }
   const { pathname, hash } = new URL(url);
   const route = pathname + hash;
-  const handsOff = tab.idleMs < HANDS_OFF_MS;
+  const { paged, lastFull = 0 } = await chrome.storage.session.get(['paged', 'lastFull']);
+  let handsOff = tab.idleMs < HANDS_OFF_MS;
+  if (handsOff && !tab.login && Date.now() - lastFull > GIVE_UP_TAB_MS) {
+    await ask(tabId, 'release');
+    await chrome.tabs.update(tabId, { pinned: false });
+    await chrome.storage.session.remove('tabId');
+    ({ tabId } = await watchTab(url));
+    await loaded(tabId);
+    tab = await ask(tabId, 'probe');
+    reloaded = true;
+    handsOff = false;
+  }
   const away = tab.route !== route;
-  const { paged } = await chrome.storage.session.get('paged');
   let extra = [];
 
   if (handsOff) {
@@ -191,13 +211,15 @@ async function readWebapp(url) {
     if (!refreshed || newDay || !stay) await go(tabId, url);
   }
 
+  // Đang có người dùng thì chỉ đọc phần họ đang mở, có thể là trang 2 hoặc bảng đã lọc.
   const page = await readAllPages(tabId, !handsOff);
   // Đã sang trang 2 trở đi thì lượt sau tải lại để quay về trang đầu.
   await chrome.storage.session.set({ paged: page.pages > 1 });
   if (page.login) return { state: 'login' };
   const broken = page.route !== route || !isReady(page) || (page.unparsed > 0 && !page.rows.length);
   const rows = [...extra, ...settleUrgency(page.rows, page.urgentTotal)];
-  return { ...page, rows, state: broken ? 'unreadable' : 'ok' };
+  if (!broken && !handsOff) await chrome.storage.session.set({ lastFull: Date.now() });
+  return { ...page, rows, partial: handsOff, state: broken ? 'unreadable' : 'ok' };
 }
 
 /* ---------- Gửi ---------- */
@@ -317,7 +339,7 @@ async function scan() {
     // Chưa có cách báo nào thì chưa đánh dấu là đã báo, để khi bật lên vẫn nhận được.
     if (!config.local && !active(s.devices).length) return null;
     const payloads = caseMessages(counts.fresh, config.department);
-    const { bell, alert } = checkBell(s.bell, page.bell ?? null, counts, page.state === 'ok', new Date(now).toDateString());
+    const { bell, alert } = checkBell(s.bell, page.partial ? null : (page.bell ?? null), counts, page.state === 'ok', new Date(now).toDateString());
     const local = config.local ? counts.fresh.map((r) => caseAlert(r, now)) : [];
     if (alert) {
       const text = bellMessage(page.bell, config.department);
@@ -349,11 +371,14 @@ async function checkHealth(page, counts, now) {
     state: page.state,
     detail: page.detail ?? '',
     lastScan: now,
-    rows: page.rows?.length ?? 0,
-    total: page.total ?? null,
-    unparsed: page.unparsed ?? 0,
-    mine: counts.mine,
-    pending: counts.pending,
+    // Mới đọc được một phần bảng thì giữ các con số của lần đọc đủ gần nhất.
+    ...(!page.partial && {
+      rows: page.rows?.length ?? 0,
+      total: page.total ?? null,
+      unparsed: page.unparsed ?? 0,
+      mine: counts.mine,
+      pending: counts.pending,
+    }),
   };
   let queued = null;
   let notice = null;
@@ -505,6 +530,7 @@ const commands = {
     await update((s) => {
       const changed = config.department !== undefined && config.department !== s.config.department;
       const next = { ...s.config, ...config };
+      if (next.url) next.url = pageOnly(next.url);
       return { config: next, ...(changed ? { seen: {} } : {}), ...(changed || !next.local ? { alerts: [] } : {}) };
     });
     await schedule();
