@@ -3,7 +3,8 @@
 Webapp hội chẩn của bệnh viện chỉ hiện số đỏ ở biểu tượng chuông, ai mở webapp mới thấy. Tiện ích Chrome này đọc trang
 **Hội chẩn liên khoa** đang mở trên máy tính của khoa, và báo ngay trên máy đó khi khoa có phiếu mời mới:
 
-- **Kêu chuông** qua loa máy tính. Ca khẩn có tiếng riêng, kêu lặp lại tới khi có người bấm “Đã nhận”.
+- **Kêu chuông** qua loa máy tính. Tới khi có người bấm “Đã nhận”, ca khẩn kêu liên tục bằng tiếng riêng, ca thường kêu
+  lại mỗi 15 phút.
 - **Hiện cửa sổ nổi và thông báo của Windows** ghi khoa mời, giờ mời, khẩn hay không. Không hiện tên bệnh nhân.
 
 Mặc định tiện ích không gửi gì ra khỏi máy và không cần Internet. Phần [gửi về điện thoại](#gửi-thêm-về-điện-thoại-tùy-chọn)
@@ -66,7 +67,8 @@ Tiện ích báo bằng ba đường cùng lúc, vì mỗi đường có lúc b�
 | Đóng hẳn Chrome | Không | Không | Không |
 
 Thông báo của Windows chỉ hiện khi Windows cho phép: **Settings → System → Notifications**, bật **Google Chrome**, và tắt
-**Focus assist / Do not disturb**. Ca khẩn chưa ai nhận thì mỗi phút thông báo hiện lại một lần.
+**Focus assist / Do not disturb**. Chưa ai bấm “Đã nhận” thì thông báo hiện lại: ca khẩn mỗi phút, ca thường mỗi 15 phút.
+Đang trình chiếu hoặc dùng ứng dụng toàn màn hình thì Windows thường tự giấu thông báo; lúc đó vẫn có chuông.
 
 Loa có dấu chéo đỏ ở góc phải dưới màn hình là máy chưa có loa hoặc đang tắt tiếng: chuông sẽ không nghe được.
 

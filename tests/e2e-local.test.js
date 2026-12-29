@@ -36,7 +36,7 @@ test('phiếu mới: hiện cửa sổ nổi và kêu một lần; bấm Đã nh
   assert.match(only, /^06:51 Hồi sức Ngoại Không khẩn, mời ngày \d\d\/\d\d Đã nhận$/);
   assert.equal(others.length, 0);
   assert.equal(await page.textContent('#title'), 'Khoa Tim mạch có 1 phiếu mời hội chẩn');
-  assert.deepEqual(await toast(), ['alerts'], 'có thêm thông báo của Windows');
+  assert.equal((await toast()).length, 1, 'có thêm thông báo của Windows');
   const { played, looping, state } = await sound();
   assert.deepEqual({ played, looping, state }, { played: 1, looping: false, state: 'running' });
   await Promise.all([page.waitForEvent('close'), page.click('#alerts button')]);
@@ -65,9 +65,44 @@ test('bấm "Đã nhận" ngay trên thông báo của Windows', async () => {
   h.app.invites.push(invite({ time: '09:45', from: 'Thận', ...HEART }));
   await h.scan();
   const page = await openPopup();
-  await Promise.all([page.waitForEvent('close'), h.worker().evaluate(() => chrome.notifications.onButtonClicked.dispatch('alerts', 1))]);
+  await Promise.all([page.waitForEvent('close'), h.worker().evaluate(() => chrome.notifications.onButtonClicked.dispatch('bất kỳ', 1))]);
   assert.equal((await h.store()).alerts.length, 0);
   assert.deepEqual(await toast(), []);
+});
+
+/** Số lần kêu trong lúc làm một việc. Chrome tự đóng trang phát chuông khi im lặng 30 giây nên phải đếm từ trang mới. */
+async function chimes(action) {
+  await h.worker().evaluate(() => chrome.offscreen.closeDocument().catch(() => undefined));
+  await action();
+  return (await sound())?.played ?? 0;
+}
+
+test('ca thường chưa ai nhận: 15 phút kêu lại và hiện thông báo mới; nhận rồi thì thôi', async () => {
+  const minutesLater = (n) =>
+    h.settings.evaluate(async (ms) => {
+      const { rungAt } = await chrome.storage.session.get('rungAt');
+      await chrome.storage.session.set({ rungAt: rungAt - ms });
+    }, n * 60_000);
+  h.app.invites.push(invite({ time: '09:50', from: 'Tiêu hóa', ...HEART }));
+  assert.equal(await chimes(h.scan), 1);
+  const page = await openPopup();
+  const first = await toast();
+  await page.close();
+  await minutesLater(14);
+  assert.equal(await chimes(h.scan), 0, 'mở lại cửa sổ nhưng chưa kêu');
+  await openPopup();
+  assert.deepEqual(await toast(), first);
+  await minutesLater(1);
+  assert.equal(await chimes(h.scan), 1);
+  const second = await toast();
+  assert.equal(second.length, 1);
+  assert.notDeepEqual(second, first, 'mã mới thì Windows mới bật thông báo lên lại');
+  assert.equal(await chimes(h.scan), 0, 'không kêu lại ngay lượt sau');
+  const again = await openPopup();
+  await Promise.all([again.waitForEvent('close'), again.click('#alerts button')]);
+  await minutesLater(20);
+  assert.equal(await chimes(h.scan), 0);
+  assert.equal(popup(), undefined);
 });
 
 test('nhiều phiếu cùng lúc: một cửa sổ, ca khẩn đứng đầu; đã hội chẩn thì tự biến mất', async () => {

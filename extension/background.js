@@ -30,6 +30,8 @@ const PROBLEM_MS = 3 * 60_000;
 const GAP_MS = 15 * 60_000;
 /** Webapp vẫn hỏng thì nhắc lại trên máy khoa sau chừng này. */
 const REMIND_MS = 30 * 60_000;
+/** Phiếu chưa ai bấm "Đã nhận" thì kêu chuông và hiện thông báo lại sau chừng này. */
+const REMIND_CASE_MS = 15 * 60_000;
 const OUTBOX_MS = 12 * 60 * 60_000;
 const DAILY_HOUR = 7;
 const MAX_PAGES = 10;
@@ -357,11 +359,17 @@ async function scan() {
       log: [...messages.map((m) => logEntry(m.id, m.payload, 0, m.keys)).reverse(), ...s.log].slice(0, 50),
     };
   });
-  await showAlerts(isNew);
+  await showAlerts(isNew || (await needsReminder(now)), { fromScan: true });
   await flush();
   if (await checkHealth(page, counts, now)) await showAlerts(true);
   else if (page.state === 'ok') await showAlerts(false);
   await showBadge();
+}
+
+async function needsReminder(now) {
+  const { alerts } = await load();
+  const { rungAt = 0 } = await chrome.storage.session.get('rungAt');
+  return alerts.some((a) => a.kind === 'case') && now - rungAt >= REMIND_CASE_MS;
 }
 
 async function checkHealth(page, counts, now) {
@@ -418,14 +426,14 @@ async function checkHealth(page, counts, now) {
 
 /** Mở (hoặc đưa lên trước) cửa sổ nổi và phát chuông cho khớp với các phiếu chưa ai bấm "Đã nhận". */
 let showing = Promise.resolve();
-function showAlerts(isNew, bringUp = isNew) {
+function showAlerts(announce, { bringUp = announce, fromScan = false } = {}) {
   // Xếp hàng để hai lượt gần nhau không mở hai cửa sổ.
-  const run = showing.then(() => showAlertsNow(isNew, bringUp));
+  const run = showing.then(() => showAlertsNow(announce, bringUp, fromScan));
   showing = run.catch(() => undefined);
   return run;
 }
 
-async function showAlertsNow(isNew, bringUp) {
+async function showAlertsNow(announce, bringUp, fromScan) {
   const { alerts, config } = await load();
   const [open] = await chrome.runtime.getContexts({
     contextTypes: ['TAB'],
@@ -433,7 +441,7 @@ async function showAlertsNow(isNew, bringUp) {
   });
   if (!config.local || !alerts.length) {
     await ring({ urgent: false });
-    await chrome.notifications.clear(TOAST);
+    await clearToasts();
     if (open) await chrome.windows.remove(open.windowId).catch(() => undefined);
     return;
   }
@@ -443,20 +451,27 @@ async function showAlertsNow(isNew, bringUp) {
     await chrome.windows.update(open.windowId, { focused: true, drawAttention: true, state: 'normal' });
   }
   const urgent = alerts.some((a) => a.urgent === true);
-  await ring({ urgent, chime: isNew });
-  // Vừa bấm "Xem" trên thông báo thì không bật lại chính nó.
-  if (isNew || (urgent && !bringUp)) await toast(alerts, config.department);
+  await ring({ urgent, chime: announce });
+  if (announce) await chrome.storage.session.set({ rungAt: Date.now() });
+  // Ca khẩn thì mỗi lượt quét hiện lại một lần.
+  if (announce || (urgent && fromScan)) await toast(alerts, config.department);
 }
 
 /**
- * Thông báo của Windows, hiện đè lên mọi ứng dụng. Cần thêm vì khi người dùng đang ở ứng dụng khác,
- * Windows có thể không cho cửa sổ của Chrome nhảy lên trước. Ca khẩn chưa ai nhận thì mỗi phút hiện lại.
+ * Thông báo của Windows, hiện đè lên ứng dụng khác. Cần thêm vì khi người dùng đang ở ứng dụng khác,
+ * Windows có thể không cho cửa sổ của Chrome nhảy lên trước.
+ * Mỗi lần dùng một mã mới: trùng mã thì Chrome trên Windows chỉ thay nội dung, không bật lên lại.
  */
-const TOAST = 'alerts';
+async function clearToasts() {
+  const shown = Object.keys(await chrome.notifications.getAll());
+  await Promise.all(shown.map((id) => chrome.notifications.clear(id)));
+}
+
 async function toast(alerts, department) {
   const see = { title: 'Xem' };
+  await clearToasts();
   await chrome.notifications
-    .create(TOAST, {
+    .create(crypto.randomUUID(), {
       type: 'basic',
       iconUrl: 'icons/icon-128.png',
       title: alertsTitle(alerts, department),
@@ -470,9 +485,9 @@ async function toast(alerts, department) {
     .catch(() => undefined);
 }
 
-chrome.notifications.onClicked.addListener(() => showAlerts(false, true));
+chrome.notifications.onClicked.addListener(() => showAlerts(false, { bringUp: true }));
 chrome.notifications.onButtonClicked.addListener(async (_id, index) => {
-  if (index === 0) return showAlerts(false, true);
+  if (index === 0) return showAlerts(false, { bringUp: true });
   await commands.ack((await load()).alerts.map((a) => a.key));
 });
 
@@ -554,7 +569,7 @@ const commands = {
       log: s.log.map((e) => (!e.ackAt && e.keys?.some((k) => keys.includes(k)) ? { ...e, ackAt: Date.now() } : e)),
     }));
     // Thông báo cũ còn ghi phiếu vừa nhận; ca khẩn còn lại sẽ có thông báo mới.
-    await chrome.notifications.clear(TOAST);
+    await clearToasts();
     await showAlerts(false);
   },
   async testAlert(urgent) {
