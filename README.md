@@ -139,7 +139,11 @@ CHD Management v6 đẩy được về điện thoại vì máy chủ của nó 
 [`relay/server.js`](relay/server.js) làm đúng việc đó: máy khoa gửi tin tới trạm, trạm gửi tiếp tới Apple, Google hoặc
 Zalo. Phòng CNTT chỉ phải duyệt một địa chỉ.
 
-1. Trên Render: **New → Blueprint**, chọn repo này và nhánh có tệp `render.yaml`, bấm **Apply**.
+Trước khi tạo: Render cho mỗi tài khoản 750 giờ miễn phí một tháng, **dùng chung** cho mọi dịch vụ miễn phí. Hết giờ mà chưa
+có thẻ thanh toán thì Render dừng tất cả tới hết tháng, kể cả CHD Management v6 nếu nó cũng chạy gói miễn phí. Xem số giờ
+đã dùng ở mục **Billing** của Render.
+
+1. Trên Render: **New → Blueprint**, bấm **Connect** ở repo này, chọn nhánh có tệp `render.yaml`, bấm **Deploy Blueprint**.
 2. Mở dịch vụ `bao-hoi-chan`, chép địa chỉ `https://….onrender.com`; vào **Environment** chép `RELAY_KEY`.
 3. Trên máy khoa, mở địa chỉ đó bằng Chrome. Phải thấy “Trạm chuyển tiếp báo hội chẩn đang chạy.”
 4. Ở mục **Trạm chuyển tiếp**, dán địa chỉ và khóa, bấm **Kiểm tra và dùng trạm**. Điện thoại đã kết nối thì không cần lấy
