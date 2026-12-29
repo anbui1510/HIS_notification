@@ -31,20 +31,22 @@ export function compare(seen, rows, department, now) {
   const id = departmentId(department);
   const next = Object.fromEntries(Object.entries(seen).filter(([, v]) => now - v.at < KEEP_SEEN_MS));
   const fresh = [];
+  const done = [];
   let mine = 0;
   let pending = 0;
   for (const row of rows) {
     const invite = row.invited.find((d) => d.id === id);
     if (!invite) continue;
     mine += 1;
-    if (!invite.done) pending += 1;
+    if (invite.done) done.push(row.key);
+    else pending += 1;
     const before = seen[row.key];
     if (!invite.done && (!before || (row.urgent === true && before.urgent !== true))) {
       fresh.push({ ...row, upgraded: Boolean(before) });
     }
     next[row.key] = { urgent: row.urgent ?? before?.urgent ?? null, at: now };
   }
-  return { fresh, seen: next, mine, pending };
+  return { fresh, done, seen: next, mine, pending };
 }
 
 /**
@@ -87,6 +89,7 @@ export function caseMessages(fresh, department) {
           .join('; ')}; … Mở webapp để xem đủ.`,
         tag: `many-${fresh[0].key.slice(0, 16)}`,
         items: first.slice(0, 20).map(item),
+        keys: fresh.map((r) => r.key),
       },
     ];
   }
@@ -98,8 +101,29 @@ export function caseMessages(fresh, department) {
       : `Khoa ${department} được mời lúc ${r.time} ngày ${dayMonth(r.date)}. ${urgencyText(r.urgent)}`,
     tag: r.key.slice(0, 16),
     items: [item(r)],
+    keys: [r.key],
   }));
 }
+
+/** Một dòng trong cửa sổ nổi trên máy khoa. Cùng giới hạn thông tin như trên. */
+export const caseAlert = (r, now) => ({
+  key: r.key,
+  kind: 'case',
+  from: r.inviter,
+  date: r.date,
+  time: r.time,
+  urgent: r.urgent,
+  upgraded: r.upgraded,
+  at: now,
+});
+
+export const noticeAlert = (key, { title, body }, now) => ({ key, kind: 'notice', title, body, urgent: false, at: now });
+
+/** Thêm dòng mới; trùng phiếu thì thay dòng cũ (phiếu vừa chuyển thành khẩn). */
+export const mergeAlerts = (alerts, added, closed = []) => [
+  ...alerts.filter((a) => !closed.includes(a.key) && !added.some((b) => b.key === a.key)),
+  ...added,
+];
 
 /** Chuông webapp có số nhưng bảng không thấy phiếu nào của khoa: vẫn phải báo. */
 export function bellMessage(count, department) {

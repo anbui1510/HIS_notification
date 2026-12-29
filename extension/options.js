@@ -1,4 +1,5 @@
 import { PROBLEMS } from './lib/watch.js';
+import { PUSH_ORIGINS } from './lib/webpush.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -40,7 +41,7 @@ function renderStatus({ config, health = {}, devices = [] }) {
   if (!config?.enabled) {
     tone = 'off';
     title = 'Chưa theo dõi';
-    detail = 'Điền địa chỉ trang bên dưới, kết nối ít nhất một điện thoại, rồi bấm “Bắt đầu theo dõi”.';
+    detail = 'Điền địa chỉ trang bên dưới rồi bấm “Bắt đầu theo dõi”.';
   } else if (!health.lastScan) {
     tone = 'off';
     title = 'Đang mở webapp';
@@ -49,14 +50,14 @@ function renderStatus({ config, health = {}, devices = [] }) {
     tone = 'bad';
     title = 'Chưa đọc được webapp';
     detail = PROBLEMS[health.state] ?? '';
-  } else if (!usable.length) {
+  } else if (!config.local && !usable.length) {
     tone = 'bad';
-    title = 'Chưa có điện thoại nào nhận tin';
-    detail = 'Kết nối điện thoại ở phần bên dưới.';
-  } else if (usable.every((d) => d.status === 'error')) {
+    title = 'Chưa có cách báo nào';
+    detail = 'Đánh dấu “Báo bằng chuông và cửa sổ nổi trên máy này”, rồi bấm “Lưu thay đổi”.';
+  } else if (!config.local && usable.every((d) => d.status === 'error')) {
     tone = 'bad';
     title = 'Không gửi được tới điện thoại';
-    detail = 'Webapp vẫn đọc được, nhưng tin không ra khỏi máy này. Bấm “Gửi thử” ở phần bên dưới để xem lý do.';
+    detail = 'Webapp vẫn đọc được, nhưng tin không ra khỏi máy này. Bấm “Gửi thử” ở phần điện thoại để xem lý do.';
   } else if (health.unparsed || (health.total !== null && health.total > health.rows)) {
     detail += ` Webapp ghi ${health.total ?? '?'} lượt mời, nhiều hơn số đọc được: hãy đối chiếu lại với webapp.`;
   }
@@ -75,9 +76,15 @@ const DEVICE_STATUS = {
   error: (d) => `Lần gửi gần nhất bị lỗi (${d.detail || 'không rõ'})`,
 };
 
+async function allowPush() {
+  if (!(await chrome.permissions.request({ origins: PUSH_ORIGINS }))) {
+    throw new Error('Cần bấm “Cho phép” để tiện ích gửi được tới máy chủ thông báo của Apple và Google.');
+  }
+}
+
 function renderDevices(devices = []) {
   if (!devices.length) {
-    $('devices').replaceChildren(el('li', 'Chưa có điện thoại nào. Kết nối máy đầu tiên bằng mẫu bên dưới.', { className: 'empty' }));
+    $('devices').replaceChildren(el('li', 'Chưa có điện thoại nào.', { className: 'empty' }));
     return;
   }
   $('devices').replaceChildren(
@@ -89,6 +96,7 @@ function renderDevices(devices = []) {
       const test = el('button', 'Gửi thử', { type: 'button', className: 'quiet' });
       test.onclick = () =>
         run(test, $('pair-notice'), async () => {
+          await allowPush();
           await send('testDevice', d.id);
           return `Đã gửi tin thử tới ${d.name}.`;
         });
@@ -106,9 +114,18 @@ function renderDevices(devices = []) {
   );
 }
 
-function renderLog(log = []) {
+function delivery(entry, config) {
+  const parts = [];
+  if (config?.local !== false && entry.keys?.length) {
+    parts.push(entry.ackAt ? `Đã nhận trên máy khoa lúc ${time(entry.ackAt)}.` : 'Chưa ai bấm “Đã nhận”.');
+  }
+  if (entry.sent) parts.push(`Đã tới ${entry.sent} điện thoại.`);
+  return parts.join(' ');
+}
+
+function renderLog(log = [], config) {
   if (!log.length) {
-    $('log').replaceChildren(el('li', 'Chưa gửi thông báo nào.', { className: 'empty' }));
+    $('log').replaceChildren(el('li', 'Chưa báo phiếu nào.', { className: 'empty' }));
     return;
   }
   $('log').replaceChildren(
@@ -117,7 +134,7 @@ function renderLog(log = []) {
       li.append(
         el('strong', entry.title),
         el('time', time(entry.at)),
-        el('span', `${entry.body} ${entry.sent ? `Đã tới ${entry.sent} máy.` : 'Chưa tới máy nào.'}`),
+        el('span', `${entry.body} ${delivery(entry, config)}`),
       );
       return li;
     }),
@@ -126,9 +143,10 @@ function renderLog(log = []) {
 
 async function render() {
   const data = await chrome.storage.local.get();
+  if (data.config) data.config = { local: true, ...data.config };
   renderStatus(data);
   renderDevices(data.devices);
-  renderLog(data.log);
+  renderLog(data.log, data.config);
   return data;
 }
 
@@ -143,7 +161,7 @@ $('config').addEventListener('submit', (event) => {
     await send('saveConfig', {
       url: url.href,
       department: $('department').value.trim(),
-      daily: $('daily').checked,
+      local: $('local').checked,
       enabled: true,
     });
     return 'Đã lưu. Tab theo dõi được ghim ở đầu cửa sổ Chrome.';
@@ -155,11 +173,18 @@ $('pair').addEventListener('submit', (event) => {
   event.preventDefault();
   const name = $('name').value.trim();
   void run(event.submitter, $('pair-notice'), async () => {
+    await allowPush();
     await send('addDevice', { name, code: $('code').value });
     $('pair').reset();
     return `Đã kết nối ${name}. Tin thử sẽ hiện trên điện thoại sau vài giây.`;
   });
 });
+$('daily').addEventListener('change', () =>
+  run($('daily'), $('pair-notice'), () => send('saveConfig', { daily: $('daily').checked })),
+);
+for (const [id, urgent] of [['test-normal', false], ['test-urgent', true]]) {
+  $(id).addEventListener('click', () => run($(id), $('test-notice'), () => send('testAlert', urgent)));
+}
 $('sample').addEventListener('click', () =>
   run($('sample'), $('sample-notice'), async () => {
     const html = await send('sample');
@@ -174,4 +199,5 @@ chrome.storage.onChanged.addListener(() => void render());
 const { config } = await render();
 $('url').value = config?.url ?? '';
 $('department').value = config?.department ?? 'Tim mạch';
+$('local').checked = config?.local ?? true;
 $('daily').checked = config?.daily ?? true;

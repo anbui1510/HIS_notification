@@ -83,3 +83,7 @@ ul, ol { list-style: none; }
 #log time { color: var(--soft); font-size: 0.9rem; white-space: nowrap; }
 #log span { grid-column: 1 / -1; }
 .empty { display: block !important; color: var(--soft); background: var(--wash); padding: 0.8rem 1rem !important; border: 0 !important; border-radius: 4px; }
+
+details { margin-top: 2.25rem; border-top: 1px solid var(--line); padding-top: 1rem; }
+summary { font-size: 1.125rem; font-weight: 700; cursor: pointer; }
+details p, details ul { margin-top: 0.75rem; }

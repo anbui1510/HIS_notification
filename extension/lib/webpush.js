@@ -46,6 +46,15 @@ export function isPushServiceUrl(raw) {
   );
 }
 
+/** Chỉ xin các quyền này khi người dùng kết nối điện thoại; mặc định tiện ích không gọi ra ngoài. */
+export const PUSH_ORIGINS = [
+  'https://fcm.googleapis.com/*',
+  'https://jmt17.google.com/*',
+  'https://*.push.apple.com/*',
+  'https://*.push.services.mozilla.com/*',
+  'https://*.notify.windows.com/*',
+];
+
 async function hkdf(salt, ikm, info, length) {
   const key = await crypto.subtle.importKey('raw', ikm, 'HKDF', false, ['deriveBits']);
   const bits = await crypto.subtle.deriveBits(

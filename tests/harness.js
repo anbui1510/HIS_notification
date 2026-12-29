@@ -5,6 +5,7 @@ import https from 'node:https';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
+import { PUSH_ORIGINS } from '../extension/lib/webpush.js';
 import { startWebapp } from './fake-webapp.js';
 import { makePhone } from './phone.js';
 
@@ -46,7 +47,7 @@ export async function startAll() {
   const ext = path.join(tmp, 'ext');
   fs.cpSync(path.join(root, 'extension'), ext, { recursive: true });
   const manifest = JSON.parse(fs.readFileSync(path.join(ext, 'manifest.json')));
-  manifest.host_permissions.push('http://giaoban.test/*');
+  manifest.host_permissions = ['http://giaoban.test/*', ...PUSH_ORIGINS];
   fs.writeFileSync(path.join(ext, 'manifest.json'), JSON.stringify(manifest));
 
   const context = await chromium.launchPersistentContext(path.join(tmp, 'profile'), {
@@ -64,6 +65,7 @@ export async function startAll() {
   await settings.goto(`chrome-extension://${new URL(worker.url()).host}/options.html`);
 
   return Object.assign(h, {
+    context,
     settings,
     read: () => h.inbox.map((m) => phone.decrypt(m.raw)),
     titles: () => h.read().map((m) => m.title),
@@ -77,14 +79,17 @@ export async function startAll() {
     scan: () => h.command('scan'),
     watchedTab: () => context.pages().find((p) => p.url().startsWith('http://giaoban.test')),
     async pair(code = phone.code, expected = 'Đã kết nối') {
+      await settings.evaluate(() => (document.getElementById('phones').open = true));
       await settings.fill('#name', 'BS. Thử');
       await settings.fill('#code', code);
       await settings.click('#pair button[type=submit]');
       await settings.waitForFunction((text) => document.getElementById('pair-notice').textContent.startsWith(text), expected);
       return settings.textContent('#pair-notice');
     },
-    async startWatching() {
-      await settings.uncheck('#daily');
+    /** Các bài thử về điện thoại tắt phần báo tại chỗ để không có cửa sổ nổi xen vào. */
+    async startWatching({ local = false } = {}) {
+      if (await settings.isVisible('#daily')) await settings.uncheck('#daily');
+      await settings.setChecked('#local', local);
       await settings.fill('#url', 'http://giaoban.test/briefing/consultations');
       await settings.click('#save');
       await settings.waitForFunction(

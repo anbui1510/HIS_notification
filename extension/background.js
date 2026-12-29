@@ -1,10 +1,13 @@
 import { explainFailure, parsePairingCode, sendPush, toB64u } from './lib/webpush.js';
 import {
   bellMessage,
+  caseAlert,
   caseMessages,
   checkBell,
   compare,
   dailyMessage,
+  mergeAlerts,
+  noticeAlert,
   problemMessage,
   recoveredMessage,
   settleUrgency,
@@ -20,13 +23,16 @@ const FULL_RELOAD_MS = 15 * 60_000;
 const PROBLEM_MS = 3 * 60_000;
 /** Không quét được lâu hơn mức này (tắt máy, đóng Chrome) thì coi là gián đoạn. */
 const GAP_MS = 15 * 60_000;
+/** Webapp vẫn hỏng thì nhắc lại trên máy khoa sau chừng này. */
+const REMIND_MS = 30 * 60_000;
 const OUTBOX_MS = 12 * 60 * 60_000;
 const DAILY_HOUR = 7;
 const MAX_PAGES = 10;
 
 const DEFAULTS = {
-  config: { url: '', department: 'Tim mạch', daily: true, enabled: false },
+  config: { url: '', department: 'Tim mạch', local: true, daily: true, enabled: false },
   devices: [],
+  alerts: [],
   seen: {},
   outbox: [],
   health: { state: 'off', since: 0, alerted: false, lastOk: 0, lastDaily: '' },
@@ -38,7 +44,10 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /* ---------- Lưu trữ: mọi lần ghi xếp hàng để không ghi đè nhau ---------- */
 
-const load = () => chrome.storage.local.get(DEFAULTS);
+async function load() {
+  const data = await chrome.storage.local.get(DEFAULTS);
+  return { ...data, config: { ...DEFAULTS.config, ...data.config } };
+}
 let writing = Promise.resolve();
 function update(change) {
   const run = writing.then(async () => {
@@ -190,20 +199,29 @@ async function readWebapp(url) {
 
 /* ---------- Gửi ---------- */
 
-const message = (payload, devices) => ({
+const message = ({ keys, ...payload }, devices) => ({
   id: crypto.randomUUID(),
+  keys,
   payload: { ...payload, at: Date.now() },
   to: active(devices).map((d) => d.id),
   at: Date.now(),
 });
 
-const logEntry = (id, payload, sent) => ({ id, at: Date.now(), title: payload.title, body: payload.body, sent });
+const logEntry = (id, payload, sent, keys = []) => ({
+  id,
+  at: Date.now(),
+  title: payload.title,
+  body: payload.body,
+  sent,
+  keys,
+});
 
 const active = (devices) => devices.filter((d) => d.status !== 'gone');
 
 /** Tin chưa tới được điện thoại nào thì giữ lại, lượt quét sau gửi tiếp. */
 async function flush() {
   const { outbox, devices } = await load();
+  if (!outbox.length) return;
   const results = await Promise.all(
     outbox.flatMap((m) =>
       m.to.map(async (deviceId) => {
@@ -240,13 +258,15 @@ async function flush() {
 async function sendNow(payload, only) {
   const { devices } = await load();
   const targets = only ? devices.filter((d) => d.id === only) : active(devices);
+  if (!targets.length) return 0;
   const m = message(payload, []);
   const results = await Promise.all(
     targets.map(async (d) => ({ id: d.id, ...(await sendPush(d, m.payload)) })),
   );
   const sent = results.filter((r) => r.result === 'sent').length;
   await update((now) => ({
-    log: [logEntry(m.id, payload, sent), ...now.log].slice(0, 50),
+    // Tin tự động gửi hỏng sẽ được thử lại mỗi phút, không ghi để khỏi ngập danh sách.
+    log: sent || only ? [logEntry(m.id, payload, sent), ...now.log].slice(0, 50) : now.log,
     devices: now.devices.map((d) => {
       const r = results.find((x) => x.id === d.id);
       if (!r) return d;
@@ -288,35 +308,43 @@ async function scan() {
   const now = Date.now();
   const rows = await hashRows(page.rows ?? []);
   let counts = null;
+  let isNew = false;
   await update((s) => {
     counts = compare(s.seen, rows, config.department, now);
-    // Chưa có điện thoại nào thì chưa đánh dấu là đã báo, để khi kết nối xong vẫn nhận được.
-    if (!active(s.devices).length) return null;
+    // Chưa có cách báo nào thì chưa đánh dấu là đã báo, để khi bật lên vẫn nhận được.
+    if (!config.local && !active(s.devices).length) return null;
     const payloads = caseMessages(counts.fresh, config.department);
     const { bell, alert } = checkBell(s.bell, page.bell ?? null, counts, page.state === 'ok', new Date(now).toDateString());
-    if (alert) payloads.push(bellMessage(page.bell, config.department));
+    const local = config.local ? counts.fresh.map((r) => caseAlert(r, now)) : [];
+    if (alert) {
+      const text = bellMessage(page.bell, config.department);
+      payloads.push(text);
+      if (config.local) local.push(noticeAlert('bell', text, now));
+    }
+    isNew = local.length > 0;
     const messages = payloads.map((p) => message(p, s.devices));
     return {
       seen: counts.seen,
       bell,
-      outbox: [...s.outbox, ...messages],
-      log: [...messages.map((m) => logEntry(m.id, m.payload, 0)).reverse(), ...s.log].slice(0, 50),
+      // Phiếu đã hội chẩn xong thì tự tắt báo.
+      alerts: mergeAlerts(s.alerts, local, counts.done),
+      outbox: [...s.outbox, ...messages.filter((m) => m.to.length)],
+      log: [...messages.map((m) => logEntry(m.id, m.payload, 0, m.keys)).reverse(), ...s.log].slice(0, 50),
     };
   });
+  await showAlerts(isNew);
   await flush();
-  await checkHealth(page, counts, now);
+  if (await checkHealth(page, counts, now)) await showAlerts(true);
+  else if (page.state === 'ok') await showAlerts(false);
   await showBadge();
 }
 
 async function checkHealth(page, counts, now) {
   const { health, config, devices } = await load();
-  const reachable = active(devices).length > 0;
   const ok = page.state === 'ok';
   const next = {
-    ...health,
     state: page.state,
     detail: page.detail ?? '',
-    since: health.state === page.state ? health.since : now,
     lastScan: now,
     rows: page.rows?.length ?? 0,
     total: page.total ?? null,
@@ -324,30 +352,87 @@ async function checkHealth(page, counts, now) {
     mine: counts.mine,
     pending: counts.pending,
   };
+  let queued = null;
+  let notice = null;
   if (ok) {
-    next.failingSince = 0;
-    const interrupted = health.lastOk && (health.alerted || now - health.lastOk > GAP_MS);
-    if (!interrupted || !reachable || (await sendNow(recoveredMessage(health.lastOk)))) {
-      next.alerted = false;
-      next.lastOk = now;
-    }
+    if (health.lastOk && (health.alerted || now - health.lastOk > GAP_MS)) queued = recoveredMessage(health.lastOk);
+    Object.assign(next, { failingSince: 0, alerted: false, noticedAt: 0, lastOk: now });
     const today = new Date(now).toDateString();
     if (config.daily && new Date(now).getHours() >= DAILY_HOUR && health.lastDaily !== today) {
       if (await sendNow(dailyMessage(config.department, counts.mine))) next.lastDaily = today;
     }
   } else {
     next.failingSince = health.failingSince || now;
-    if (!health.alerted && now - next.failingSince >= PROBLEM_MS) {
-      if (await sendNow(problemMessage(page.state))) next.alerted = true;
+    if (now - next.failingSince >= PROBLEM_MS) {
+      const problem = problemMessage(page.state);
+      if (!health.alerted && (await sendNow(problem))) next.alerted = true;
+      // Trên máy khoa thì nhắc lại, phòng khi đã bấm "Đã nhận" mà chưa ai đăng nhập lại.
+      if (config.local && now - (health.noticedAt || 0) >= REMIND_MS) {
+        notice = noticeAlert('health', problem, now);
+        next.noticedAt = now;
+      }
     }
   }
-  await update((s) => ({ health: { ...s.health, ...next } }));
+  await update((s) => {
+    const messages = queued && active(devices).length ? [message(queued, s.devices)] : [];
+    return {
+      health: { ...s.health, ...next },
+      alerts: mergeAlerts(s.alerts, notice ? [notice] : [], ok ? ['health'] : []),
+      outbox: [...s.outbox, ...messages],
+      log: [...messages.map((m) => logEntry(m.id, m.payload, 0)), ...s.log].slice(0, 50),
+    };
+  });
+  if (queued) await flush();
+  return Boolean(notice);
+}
+
+/* ---------- Báo ngay trên máy khoa ---------- */
+
+/** Mở (hoặc đưa lên trước) cửa sổ nổi và phát chuông cho khớp với các phiếu chưa ai bấm "Đã nhận". */
+let showing = Promise.resolve();
+function showAlerts(isNew) {
+  // Xếp hàng để hai lượt gần nhau không mở hai cửa sổ.
+  const run = showing.then(() => showAlertsNow(isNew));
+  showing = run.catch(() => undefined);
+  return run;
+}
+
+async function showAlertsNow(isNew) {
+  const { alerts, config } = await load();
+  const [open] = await chrome.runtime.getContexts({
+    contextTypes: ['TAB'],
+    documentUrls: [chrome.runtime.getURL('alert.html')],
+  });
+  if (!config.local || !alerts.length) {
+    await ring({ urgent: false });
+    if (open) await chrome.windows.remove(open.windowId).catch(() => undefined);
+    return;
+  }
+  if (!open) {
+    await chrome.windows.create({ url: 'alert.html', type: 'popup', width: 640, height: 480, focused: true });
+  } else if (isNew) {
+    await chrome.windows.update(open.windowId, { focused: true, drawAttention: true, state: 'normal' });
+  }
+  await ring({ urgent: alerts.some((a) => a.urgent === true), chime: isNew });
+}
+
+async function ring({ urgent, chime = false }) {
+  const [page] = await chrome.runtime.getContexts({ contextTypes: ['OFFSCREEN_DOCUMENT'] });
+  if (!page) {
+    if (!urgent && !chime) return;
+    await chrome.offscreen.createDocument({
+      url: 'sound.html',
+      reasons: ['AUDIO_PLAYBACK'],
+      justification: 'Phát chuông khi khoa có phiếu mời hội chẩn mới',
+    });
+  }
+  await chrome.runtime.sendMessage({ to: 'sound', urgent, chime }).catch(() => undefined);
 }
 
 async function showBadge() {
   const { config, health, devices } = await load();
   const delivering = active(devices).some((d) => d.status !== 'error');
-  const good = config.enabled && health.state === 'ok' && delivering;
+  const good = config.enabled && health.state === 'ok' && (config.local || delivering);
   await chrome.action.setBadgeBackgroundColor({ color: good ? '#0b6e5f' : '#c8102e' });
   await chrome.action.setBadgeText({ text: !config.enabled ? '' : good ? String(health.pending ?? '') : '!' });
 }
@@ -384,19 +469,44 @@ const commands = {
   async saveConfig(config) {
     await update((s) => {
       const changed = config.department !== undefined && config.department !== s.config.department;
-      return { config: { ...s.config, ...config }, ...(changed ? { seen: {} } : {}) };
+      const next = { ...s.config, ...config };
+      return { config: next, ...(changed ? { seen: {} } : {}), ...(changed || !next.local ? { alerts: [] } : {}) };
     });
     await schedule();
+    await showAlerts(false);
     if (config.enabled) void scanOnce();
   },
   async stop() {
-    await update((s) => ({ config: { ...s.config, enabled: false }, health: { ...DEFAULTS.health, lastDaily: s.health.lastDaily } }));
+    await update((s) => ({ config: { ...s.config, enabled: false }, alerts: [], health: { ...DEFAULTS.health, lastDaily: s.health.lastDaily } }));
     await schedule();
+    await showAlerts(false);
     const { tabId } = await chrome.storage.session.get('tabId');
     if (tabId) await chrome.tabs.remove(tabId).catch(() => undefined);
   },
   async scan() {
     await scanOnce();
+  },
+  /** Bấm "Đã nhận" ở cửa sổ nổi. */
+  async ack(keys) {
+    await update((s) => ({
+      alerts: s.alerts.filter((a) => !keys.includes(a.key)),
+      log: s.log.map((e) => (!e.ackAt && e.keys?.some((k) => keys.includes(k)) ? { ...e, ackAt: Date.now() } : e)),
+    }));
+    await showAlerts(false);
+  },
+  async testAlert(urgent) {
+    const now = new Date();
+    const pad = (n) => String(n).padStart(2, '0');
+    const sample = {
+      key: 'test',
+      inviter: 'Khoa thử nghiệm (không phải ca thật)',
+      date: `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`,
+      time: `${pad(now.getHours())}:${pad(now.getMinutes())}`,
+      urgent,
+      upgraded: false,
+    };
+    await update((s) => ({ alerts: mergeAlerts(s.alerts, [caseAlert(sample, now.getTime())]) }));
+    await showAlerts(true);
   },
   async addDevice({ name, code }) {
     const device = { ...parsePairingCode(code), id: crypto.randomUUID(), name, status: 'new', addedAt: Date.now() };

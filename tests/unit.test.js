@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { test } from 'node:test';
-import { encrypt, fromB64u, isPushServiceUrl, parsePairingCode, toB64u, vapidHeader } from '../extension/lib/webpush.js';
+import { encrypt, fromB64u, isPushServiceUrl, parsePairingCode, PUSH_ORIGINS, toB64u, vapidHeader } from '../extension/lib/webpush.js';
 import { caseMessages, checkBell, compare, MAX_SEPARATE, settleUrgency } from '../extension/lib/watch.js';
 import { makePhone } from './phone.js';
 
@@ -131,4 +132,10 @@ test('chuông: báo khi bảng thiếu phiếu, không báo nhầm khi hai chỗ
   // Sang ngày mới, phiếu tồn của hôm qua không bị báo lại.
   assert.deepEqual([step(2, none, true, 'T3'), step(2, none, true, 'T3')], [false, false]);
   assert.equal(step(null, none), false);
+});
+
+test('bản cài mặc định không có quyền liên lạc với máy chủ nào', () => {
+  const manifest = JSON.parse(fs.readFileSync(new URL('../extension/manifest.json', import.meta.url)));
+  assert.equal(manifest.host_permissions, undefined);
+  assert.ok(PUSH_ORIGINS.every((o) => isPushServiceUrl(o.replace('*.', 'a.').replace('*', 'x'))));
 });

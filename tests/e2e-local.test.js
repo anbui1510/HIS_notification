@@ -1,0 +1,100 @@
+/** Báo ngay trên máy khoa: cửa sổ nổi, chuông, bấm "Đã nhận". Không có điện thoại nào. */
+import assert from 'node:assert/strict';
+import { after, before, test } from 'node:test';
+import { invite } from './fake-webapp.js';
+import { HEART, startAll } from './harness.js';
+
+let h;
+before(async () => {
+  h = await startAll();
+  h.app.invites = [invite(), invite({ to: ['Ngoại Lồng ngực – Tim mạch'] }), invite({ time: '06:51', ...HEART })];
+  await h.startWatching({ local: true });
+});
+after(() => h?.stop());
+
+const popup = () => h.context.pages().find((p) => p.url().endsWith('/alert.html'));
+async function openPopup() {
+  const deadline = Date.now() + 10_000;
+  while (!popup() && Date.now() < deadline) await new Promise((r) => setTimeout(r, 50));
+  assert.ok(popup(), 'phải có cửa sổ nổi');
+  await popup().waitForSelector('#alerts li');
+  return popup();
+}
+const rows = async (page) => (await page.locator('#alerts li').allInnerTexts()).map((t) => t.replace(/\s+/g, ' '));
+/** Hỏi trang phát chuông mà không làm đổi trạng thái của nó. */
+const sound = () =>
+  h.settings.evaluate(async () => {
+    const [page] = await chrome.runtime.getContexts({ contextTypes: ['OFFSCREEN_DOCUMENT'] });
+    return page ? chrome.runtime.sendMessage({ to: 'sound', ask: true }) : null;
+  });
+
+test('phiếu mới: hiện cửa sổ nổi và kêu một lần; bấm Đã nhận thì đóng', async () => {
+  const page = await openPopup();
+  const [only, ...others] = await rows(page);
+  assert.match(only, /^06:51 Hồi sức Ngoại Không khẩn, mời ngày \d\d\/\d\d Đã nhận$/);
+  assert.equal(others.length, 0);
+  assert.equal(await page.textContent('#title'), 'Khoa Tim mạch có 1 phiếu mời hội chẩn');
+  const { played, looping, state } = await sound();
+  assert.deepEqual({ played, looping, state }, { played: 1, looping: false, state: 'running' });
+  await Promise.all([page.waitForEvent('close'), page.click('#alerts button')]);
+  assert.equal((await h.store()).alerts.length, 0);
+  await h.settings.waitForFunction(() => /Đã nhận trên máy khoa lúc/.test(document.getElementById('log').textContent));
+  await h.scan();
+  assert.equal(popup(), undefined, 'không báo lại phiếu đã nhận');
+});
+
+test('ca khẩn: kêu lặp lại; đóng bằng dấu X thì mở lại; bấm Đã nhận mới tắt', async () => {
+  h.app.invites.push(invite({ time: '09:30', from: 'Cấp cứu', urgent: true, ...HEART }));
+  await h.scan();
+  const page = await openPopup();
+  assert.match(await page.textContent('#title'), /1 ca KHẨN/);
+  assert.equal((await sound()).looping, true);
+  await page.close();
+  assert.equal((await sound()).looping, true, 'đóng cửa sổ chưa phải là đã nhận');
+  await h.scan();
+  const again = await openPopup();
+  await Promise.all([again.waitForEvent('close'), again.click('#alerts button')]);
+  assert.equal((await sound())?.looping ?? false, false);
+});
+
+test('nhiều phiếu cùng lúc: một cửa sổ, ca khẩn đứng đầu; đã hội chẩn thì tự biến mất', async () => {
+  const answered = invite({ time: '10:00', from: 'Sơ sinh', ...HEART });
+  h.app.invites.push(answered, invite({ time: '10:05', from: 'Hồi sức Tim', urgent: true, ...HEART }));
+  await h.scan();
+  const page = await openPopup();
+  assert.deepEqual((await rows(page)).map((r) => r.slice(0, 5)), ['10:05', '10:00']);
+  assert.equal(h.context.pages().filter((p) => p.url().endsWith('/alert.html')).length, 1);
+  const everything = JSON.stringify([await page.innerText('body'), await h.store()]);
+  for (const i of h.app.invites) assert.ok(!everything.includes(i.mhs) && !everything.includes(i.name));
+  answered.done = ['Tim mạch'];
+  await h.scan();
+  assert.deepEqual((await rows(page)).map((r) => r.slice(0, 5)), ['10:05']);
+  await Promise.all([page.waitForEvent('close'), page.click('#alerts button')]);
+});
+
+test('webapp đăng xuất: nhắc ngay trên máy; đăng nhập lại thì tự tắt', async () => {
+  h.app.loggedIn = false;
+  await h.scan();
+  assert.equal(popup(), undefined, 'chưa nhắc ngay, phòng khi chỉ chập chờn');
+  await h.settings.evaluate(async () => {
+    const { health } = await chrome.storage.local.get('health');
+    await chrome.storage.local.set({ health: { ...health, failingSince: health.failingSince - 4 * 60_000 } });
+  });
+  await h.scan();
+  const page = await openPopup();
+  assert.match((await rows(page))[0], /Webapp đã đăng xuất\. Cần đăng nhập lại/);
+  h.app.loggedIn = true;
+  await Promise.all([page.waitForEvent('close'), h.scan()]);
+  assert.equal((await h.store()).health.state, 'ok');
+});
+
+test('nút thử chuông; tắt theo dõi thì đóng hết; không gửi gì ra ngoài', async () => {
+  await h.settings.click('#test-urgent');
+  const page = await openPopup();
+  assert.match((await rows(page))[0], /không phải ca thật/);
+  assert.equal((await sound()).looping, true);
+  await Promise.all([page.waitForEvent('close'), h.settings.click('#stop')]);
+  assert.equal((await sound())?.looping ?? false, false);
+  assert.equal(h.inbox.length, 0);
+  assert.equal((await h.store()).outbox.length, 0);
+});

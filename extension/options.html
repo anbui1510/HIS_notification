@@ -2,7 +2,7 @@
 <html lang="vi">
   <head>
     <meta charset="utf-8" />
-    <title>Báo hội chẩn về điện thoại</title>
+    <title>Báo hội chẩn</title>
     <link rel="icon" href="icons/icon-48.png" />
     <link rel="stylesheet" href="options.css" />
   </head>
@@ -22,12 +22,12 @@
           <p class="hint">
             Mở webapp, vào mục Hội chẩn liên khoa, chép nguyên địa chỉ trên thanh trình duyệt rồi dán vào đây.
           </p>
-          <label for="department">Khoa nhận thông báo</label>
+          <label for="department">Khoa cần báo</label>
           <input id="department" name="department" required />
           <p class="hint">Viết đúng như webapp hiện ở mục “Khoa được mời”.</p>
           <label class="check">
-            <input id="daily" name="daily" type="checkbox" />
-            Mỗi sáng sau 7 giờ gửi một tin xác nhận hệ thống vẫn chạy
+            <input id="local" name="local" type="checkbox" />
+            Báo bằng chuông và cửa sổ nổi trên máy này
           </label>
           <div class="actions">
             <button type="submit" id="save">Bắt đầu theo dõi</button>
@@ -37,21 +37,18 @@
         </form>
       </section>
 
-      <section aria-labelledby="h-phones">
-        <h2 id="h-phones">Điện thoại nhận thông báo</h2>
-        <ul id="devices"></ul>
-        <form id="pair">
-          <label for="name">Tên người dùng máy</label>
-          <input id="name" required maxlength="60" placeholder="BS. trực" autocomplete="off" />
-          <label for="code">Mã kết nối gửi từ điện thoại</label>
-          <textarea id="code" required rows="4" placeholder="HC1-…" spellcheck="false"></textarea>
-          <div class="actions"><button type="submit">Kết nối điện thoại</button></div>
-          <p class="notice" id="pair-notice" role="status"></p>
-        </form>
+      <section aria-labelledby="h-test">
+        <h2 id="h-test">Thử chuông</h2>
+        <p>Bấm thử để chỉnh loa cho đủ to. Ca khẩn kêu lặp lại tới khi có người bấm “Đã nhận”.</p>
+        <div class="actions">
+          <button type="button" id="test-normal" class="quiet">Thử ca thường</button>
+          <button type="button" id="test-urgent" class="quiet">Thử ca khẩn</button>
+        </div>
+        <p class="notice" id="test-notice" role="status"></p>
       </section>
 
       <section aria-labelledby="h-log">
-        <h2 id="h-log">Đã gửi gần đây</h2>
+        <h2 id="h-log">Đã báo gần đây</h2>
         <ol id="log"></ol>
       </section>
 
@@ -64,6 +61,27 @@
         <div class="actions"><button type="button" id="sample" class="quiet">Tải khung trang</button></div>
         <p class="notice" id="sample-notice" role="status"></p>
       </section>
+
+      <details id="phones">
+        <summary>Gửi thêm về điện thoại</summary>
+        <p>
+          Chỉ dùng khi phòng CNTT cho phép máy này gửi thông báo ra ngoài. Lần đầu kết nối, Chrome sẽ hỏi quyền liên
+          lạc với máy chủ thông báo của Apple và Google.
+        </p>
+        <ul id="devices"></ul>
+        <form id="pair">
+          <label for="name">Tên người dùng máy</label>
+          <input id="name" required maxlength="60" placeholder="BS. trực" autocomplete="off" />
+          <label for="code">Mã kết nối gửi từ điện thoại</label>
+          <textarea id="code" required rows="4" placeholder="HC1-…" spellcheck="false"></textarea>
+          <div class="actions"><button type="submit">Kết nối điện thoại</button></div>
+          <p class="notice" id="pair-notice" role="status"></p>
+        </form>
+        <label class="check">
+          <input id="daily" type="checkbox" />
+          Mỗi sáng sau 7 giờ gửi về điện thoại một tin xác nhận hệ thống vẫn chạy
+        </label>
+      </details>
     </main>
     <script type="module" src="options.js"></script>
   </body>
