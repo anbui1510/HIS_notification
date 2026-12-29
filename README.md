@@ -83,6 +83,19 @@ tra máy khoa. Đây là công cụ nhắc thêm, không thay cho việc xem web
 - **Lưu trên máy khoa:** mã băm của từng phiếu để khỏi báo trùng, tự xóa sau 7 ngày. Không lưu mã hồ sơ.
 - Tiện ích chỉ có quyền đọc đúng địa chỉ webapp mà bạn bấm “Cho phép”, không giữ mật khẩu webapp.
 
+## Khi không gửi được tới điện thoại
+
+Bấm **Gửi thử** ở trang cài đặt, tiện ích tự kiểm tra và ghi lý do. Thường gặp nhất là máy tính không ra được Internet
+hoặc mạng bệnh viện chặn. Máy tính của khoa cần đi ra được, bằng HTTPS (cổng 443):
+
+| Điện thoại | Địa chỉ cần mở |
+| --- | --- |
+| iPhone, iPad | `web.push.apple.com` |
+| Android | `fcm.googleapis.com` |
+
+Tự kiểm tra bằng cách mở `https://web.push.apple.com` và `https://fcm.googleapis.com` trong Chrome của máy đó. Trang hiện
+chữ báo lỗi như `MethodNotAllowed` hay `404` là **tới được**; Chrome báo không truy cập được trang web là **bị chặn**.
+
 ## Khi không đọc được bảng
 
 Tiện ích dò theo chữ hiện trên màn hình (“Khoa được mời:”, “MHS”, “Tải lại”…). Nếu webapp đổi các chữ này, vào trang

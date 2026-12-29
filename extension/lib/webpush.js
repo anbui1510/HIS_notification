@@ -143,9 +143,35 @@ export async function sendPush(device, payload) {
     if (status === 404 || status === 410) return { result: 'gone', status };
     if (status === 429 || status >= 500) return { result: 'retry', status };
     return { result: 'rejected', status };
-  } catch (err) {
-    return { result: 'retry', status, error: String(err?.message ?? err) };
+  } catch {
+    // Chrome chỉ báo "Failed to fetch" cho mọi lỗi mạng, nên ghi rõ máy chủ nào không tới được.
+    return { result: 'retry', status, error: `không kết nối được tới ${new URL(device.endpoint).hostname}` };
   }
+}
+
+/** Máy chủ có trả lời hay không; trả lời mã lỗi vẫn là tới được. */
+const canReach = (host) =>
+  fetch(`https://${host}/`, { credentials: 'omit', cache: 'no-store', signal: AbortSignal.timeout(6000) }).then(
+    () => true,
+    () => false,
+  );
+
+/** Nói rõ vì sao không gửi được, để biết cần sửa ở điện thoại hay nhờ mở mạng. */
+export async function explainFailure(device) {
+  const host = new URL(device.endpoint).hostname;
+  if (device.status === 'gone') {
+    return 'Điện thoại đã gỡ app hoặc tắt thông báo. Mở app trên điện thoại, lấy mã mới rồi kết nối lại.';
+  }
+  if (typeof device.detail === 'number') {
+    return `Máy chủ ${host} trả lỗi ${device.detail}. Thử lại sau vài phút; nếu vẫn lỗi thì lấy mã mới trên điện thoại.`;
+  }
+  const other = host === 'web.push.apple.com' ? 'fcm.googleapis.com' : 'web.push.apple.com';
+  const [own, elsewhere] = await Promise.all([canReach(host), canReach(other)]);
+  if (own) return 'Mạng chập chờn: máy chủ đẩy vẫn tới được. Bấm “Gửi thử” lại.';
+  if (elsewhere) {
+    return `Mạng của máy tính này đang chặn ${host}. Nhờ phòng CNTT mở HTTPS (cổng 443) tới địa chỉ đó.`;
+  }
+  return `Máy tính này không tới được máy chủ đẩy của cả Apple lẫn Google: máy không có Internet hoặc bị mạng bệnh viện chặn. Nhờ phòng CNTT mở HTTPS (cổng 443) tới ${host}, hoặc cài tiện ích trên máy có Internet.`;
 }
 
 const PREFIX = 'HC1-';

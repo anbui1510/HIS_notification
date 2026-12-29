@@ -33,7 +33,7 @@ function el(tag, text, props = {}) {
 }
 
 function renderStatus({ config, health = {}, devices = [] }) {
-  const usable = devices.filter((d) => d.status !== 'gone').length;
+  const usable = devices.filter((d) => d.status !== 'gone');
   let tone = 'ok';
   let title = `Đang theo dõi cho khoa ${config?.department}`;
   let detail = `Kiểm tra lúc ${time(health.lastScan)}: đọc được ${health.rows} phiếu hôm nay, ${health.mine} phiếu mời khoa, ${health.pending} phiếu chưa hội chẩn.`;
@@ -49,10 +49,14 @@ function renderStatus({ config, health = {}, devices = [] }) {
     tone = 'bad';
     title = 'Chưa đọc được webapp';
     detail = PROBLEMS[health.state] ?? '';
-  } else if (!usable) {
+  } else if (!usable.length) {
     tone = 'bad';
     title = 'Chưa có điện thoại nào nhận tin';
     detail = 'Kết nối điện thoại ở phần bên dưới.';
+  } else if (usable.every((d) => d.status === 'error')) {
+    tone = 'bad';
+    title = 'Không gửi được tới điện thoại';
+    detail = 'Webapp vẫn đọc được, nhưng tin không ra khỏi máy này. Bấm “Gửi thử” ở phần bên dưới để xem lý do.';
   } else if (health.unparsed || (health.total !== null && health.total > health.rows)) {
     detail += ` Webapp ghi ${health.total ?? '?'} lượt mời, nhiều hơn số đọc được: hãy đối chiếu lại với webapp.`;
   }

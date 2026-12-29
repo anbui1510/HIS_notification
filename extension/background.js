@@ -1,4 +1,4 @@
-import { parsePairingCode, sendPush, toB64u } from './lib/webpush.js';
+import { explainFailure, parsePairingCode, sendPush, toB64u } from './lib/webpush.js';
 import {
   bellMessage,
   caseMessages,
@@ -346,7 +346,8 @@ async function checkHealth(page, counts, now) {
 
 async function showBadge() {
   const { config, health, devices } = await load();
-  const good = config.enabled && health.state === 'ok' && active(devices).length > 0;
+  const delivering = active(devices).some((d) => d.status !== 'error');
+  const good = config.enabled && health.state === 'ok' && delivering;
   await chrome.action.setBadgeBackgroundColor({ color: good ? '#0b6e5f' : '#c8102e' });
   await chrome.action.setBadgeText({ text: !config.enabled ? '' : good ? String(health.pending ?? '') : '!' });
 }
@@ -377,6 +378,8 @@ chrome.runtime.onInstalled.addListener(async ({ reason }) => {
 });
 chrome.action.onClicked.addListener(() => chrome.runtime.openOptionsPage());
 
+const whyNot = async (id) => explainFailure((await load()).devices.find((d) => d.id === id));
+
 const commands = {
   async saveConfig(config) {
     await update((s) => {
@@ -402,7 +405,7 @@ const commands = {
       devices: [...s.devices.filter((d) => d.endpoint !== device.endpoint), device],
     }));
     if (!(await sendNow(testMessage(), device.id))) {
-      throw new Error('Đã lưu điện thoại nhưng chưa gửi được tin thử. Xem trạng thái ở danh sách bên dưới.');
+      throw new Error(`Đã lưu điện thoại, nhưng chưa gửi được tin thử. ${await whyNot(device.id)}`);
     }
     await showBadge();
   },
@@ -411,7 +414,8 @@ const commands = {
     await showBadge();
   },
   async testDevice(id) {
-    if (!(await sendNow(testMessage(), id))) throw new Error('Chưa gửi được tin thử tới máy này.');
+    if (!(await sendNow(testMessage(), id))) throw new Error(`Chưa gửi được tin thử. ${await whyNot(id)}`);
+    await showBadge();
   },
   async sample() {
     const { config } = await load();

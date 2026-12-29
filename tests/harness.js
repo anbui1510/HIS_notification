@@ -28,9 +28,11 @@ export async function startAll() {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'hc-'));
   const web = await startWebapp();
   const phone = makePhone();
-  const h = { app: web.app, phone, inbox: [], pushStatus: 201 };
+  const h = { app: web.app, phone, inbox: [], pushStatus: 201, pushDown: false };
 
   const push = https.createServer(selfSigned(tmp), (req, res) => {
+    if (h.pushDown) return req.socket.destroy();
+    if (req.method !== 'POST') return res.writeHead(404).end();
     const parts = [];
     req.on('data', (d) => parts.push(d));
     req.on('end', () => {
@@ -52,7 +54,7 @@ export async function startAll() {
     args: [
       `--disable-extensions-except=${ext}`,
       `--load-extension=${ext}`,
-      `--host-resolver-rules=MAP giaoban.test:80 127.0.0.1:${web.port}, MAP fcm.googleapis.com:443 127.0.0.1:${push.address().port}`,
+      `--host-resolver-rules=MAP giaoban.test:80 127.0.0.1:${web.port}, MAP fcm.googleapis.com:443 127.0.0.1:${push.address().port}, MAP web.push.apple.com ~NOTFOUND`,
       '--ignore-certificate-errors',
       '--no-proxy-server',
     ],
@@ -74,11 +76,12 @@ export async function startAll() {
       }, { command, data }),
     scan: () => h.command('scan'),
     watchedTab: () => context.pages().find((p) => p.url().startsWith('http://giaoban.test')),
-    async pair() {
+    async pair(code = phone.code, expected = 'Đã kết nối') {
       await settings.fill('#name', 'BS. Thử');
-      await settings.fill('#code', phone.code);
+      await settings.fill('#code', code);
       await settings.click('#pair button[type=submit]');
-      await settings.waitForFunction(() => document.getElementById('pair-notice').textContent.startsWith('Đã kết nối'));
+      await settings.waitForFunction((text) => document.getElementById('pair-notice').textContent.startsWith(text), expected);
+      return settings.textContent('#pair-notice');
     },
     async startWatching() {
       await settings.uncheck('#daily');

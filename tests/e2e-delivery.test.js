@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { after, before, beforeEach, test } from 'node:test';
 import { invite } from './fake-webapp.js';
 import { HEART, startAll } from './harness.js';
+import { makePhone } from './phone.js';
 
 let h;
 before(async () => {
@@ -15,6 +16,23 @@ after(() => h?.stop());
 beforeEach(() => {
   h.inbox.length = 0;
   h.pushStatus = 201;
+  h.pushDown = false;
+});
+
+test('mạng chặn máy chủ đẩy: nói rõ địa chỉ cần mở', async () => {
+  const iphone = makePhone('https://web.push.apple.com/abc');
+  const blocked = await h.pair(iphone.code, 'Đã lưu điện thoại, nhưng');
+  assert.match(blocked, /đang chặn web\.push\.apple\.com/);
+  const id = (await h.store()).devices.find((d) => d.endpoint === iphone.endpoint).id;
+  assert.match(await h.settings.textContent('#devices'), /không kết nối được tới web\.push\.apple\.com/);
+  await h.command('removeDevice', id);
+
+  h.pushDown = true;
+  await assert.rejects(h.command('testDevice', (await h.store()).devices[0].id), /cả Apple lẫn Google.*mở HTTPS/);
+  await h.settings.waitForFunction(() => document.getElementById('status-title').textContent === 'Không gửi được tới điện thoại');
+  h.pushDown = false;
+  await h.command('testDevice', (await h.store()).devices[0].id);
+  await h.settings.waitForFunction(() => document.getElementById('status').dataset.tone === 'ok');
 });
 
 test('mất đường tới máy chủ đẩy: giữ lại rồi gửi bù', async () => {
