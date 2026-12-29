@@ -66,6 +66,8 @@ test('mã kết nối: chấp nhận xuống dòng và chữ thừa, từ chối
   assert.throws(() => parsePairingCode(phone.code.slice(0, 200)), /cắt/);
   assert.throws(() => parsePairingCode('xin chào'), /HC1-/);
   assert.throws(() => parsePairingCode(makePhone('https://evil.example/x').code), /Apple hay Google/);
+  assert.ok(isPushServiceUrl('https://jmt17.google.com/fcm/send/x'));
+  assert.ok(!isPushServiceUrl('https://google.com/x'));
   assert.ok(!isPushServiceUrl('http://fcm.googleapis.com/x'));
   assert.ok(!isPushServiceUrl('https://fcm.googleapis.com.evil.example/x'));
 });

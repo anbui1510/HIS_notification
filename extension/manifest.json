@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Báo hội chẩn về điện thoại",
   "short_name": "Báo hội chẩn",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Theo dõi trang Hội chẩn liên khoa và gửi thông báo đẩy về điện thoại khi khoa có phiếu mời mới. Không gửi thông tin bệnh nhân.",
   "minimum_chrome_version": "120",
   "background": { "service_worker": "background.js", "type": "module" },
@@ -11,6 +11,7 @@
   "permissions": ["alarms", "storage", "scripting", "power"],
   "host_permissions": [
     "https://fcm.googleapis.com/*",
+    "https://jmt17.google.com/*",
     "https://*.push.apple.com/*",
     "https://*.push.services.mozilla.com/*",
     "https://*.notify.windows.com/*"

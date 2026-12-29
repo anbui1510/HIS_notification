@@ -26,7 +26,10 @@ function concat(...parts) {
   return out;
 }
 
-/** Chỉ gửi tới dịch vụ đẩy của trình duyệt, cùng danh sách với CHD Management v6. */
+/**
+ * Chỉ gửi tới dịch vụ đẩy của trình duyệt: danh sách của CHD Management v6, thêm máy chủ thử nghiệm
+ * của Google (jmt17) mà một số bản Chrome / Chromium dùng thay cho fcm.googleapis.com.
+ */
 export function isPushServiceUrl(raw) {
   let url;
   try {
@@ -36,7 +39,7 @@ export function isPushServiceUrl(raw) {
   }
   if (url.protocol !== 'https:' || url.port || url.username || url.password) return false;
   return (
-    url.hostname === 'fcm.googleapis.com' ||
+    ['fcm.googleapis.com', 'jmt17.google.com'].includes(url.hostname) ||
     ['.push.apple.com', '.push.services.mozilla.com', '.notify.windows.com'].some((s) =>
       url.hostname.endsWith(s),
     )
