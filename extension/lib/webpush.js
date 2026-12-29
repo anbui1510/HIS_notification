@@ -1,6 +1,6 @@
 /**
- * Gửi web push thẳng từ extension tới máy chủ đẩy của Apple / Google, không qua server trung gian.
- * Nội dung mã hóa đầu cuối theo RFC 8291 (aes128gcm), xác thực bằng VAPID (RFC 8292).
+ * Soạn web push ngay trong extension. Đi thẳng tới Apple / Google hay qua trạm chuyển tiếp thì
+ * nội dung vẫn mã hóa đầu cuối theo RFC 8291 (aes128gcm), xác thực bằng VAPID (RFC 8292).
  */
 const utf8 = (s) => new TextEncoder().encode(s);
 
@@ -126,61 +126,25 @@ export async function vapidHeader(device, now = Date.now()) {
   return `vapid t=${unsigned}.${toB64u(sig)}, k=${device.vapidPublic}`;
 }
 
-/**
- * Kết quả: `sent`; `gone` (điện thoại đã gỡ app / tắt thông báo, phải kết nối lại);
- * `rejected` (gửi lại cũng vô ích); `retry` (mất mạng hoặc máy chủ đẩy bận).
- */
-export async function sendPush(device, payload) {
-  let status = null;
-  try {
-    const body = await encrypt(JSON.stringify(payload), device.p256dh, device.auth);
-    const res = await fetch(device.endpoint, {
-      method: 'POST',
-      headers: {
-        Authorization: await vapidHeader(device),
-        'Content-Encoding': 'aes128gcm',
-        'Content-Type': 'application/octet-stream',
-        TTL: String(12 * 60 * 60),
-        Urgency: 'high',
-      },
-      body,
-      credentials: 'omit',
-      signal: AbortSignal.timeout(10_000),
-    });
-    status = res.status;
-    if (res.ok) return { result: 'sent', status };
-    if (status === 404 || status === 410) return { result: 'gone', status };
-    if (status === 429 || status >= 500) return { result: 'retry', status };
-    return { result: 'rejected', status };
-  } catch {
-    // Chrome chỉ báo "Failed to fetch" cho mọi lỗi mạng, nên ghi rõ máy chủ nào không tới được.
-    return { result: 'retry', status, error: `không kết nối được tới ${new URL(device.endpoint).hostname}` };
-  }
+/** Yêu cầu gửi một tin đã mã hóa tới máy chủ đẩy; deliver.js lo phần gửi đi. */
+export async function pushRequest(device, payload) {
+  return {
+    url: device.endpoint,
+    headers: {
+      Authorization: await vapidHeader(device),
+      'Content-Encoding': 'aes128gcm',
+      'Content-Type': 'application/octet-stream',
+      TTL: String(12 * 60 * 60),
+      Urgency: 'high',
+    },
+    body: await encrypt(JSON.stringify(payload), device.p256dh, device.auth),
+  };
 }
 
-/** Máy chủ có trả lời hay không; trả lời mã lỗi vẫn là tới được. */
-const canReach = (host) =>
-  fetch(`https://${host}/`, { credentials: 'omit', cache: 'no-store', signal: AbortSignal.timeout(6000) }).then(
-    () => true,
-    () => false,
-  );
-
-/** Nói rõ vì sao không gửi được, để biết cần sửa ở điện thoại hay nhờ mở mạng. */
-export async function explainFailure(device) {
-  const host = new URL(device.endpoint).hostname;
-  if (device.status === 'gone') {
-    return 'Điện thoại đã gỡ app hoặc tắt thông báo. Mở app trên điện thoại, lấy mã mới rồi kết nối lại.';
-  }
-  if (typeof device.detail === 'number') {
-    return `Máy chủ ${host} trả lỗi ${device.detail}. Thử lại sau vài phút; nếu vẫn lỗi thì lấy mã mới trên điện thoại.`;
-  }
-  const other = host === 'web.push.apple.com' ? 'fcm.googleapis.com' : 'web.push.apple.com';
-  const [own, elsewhere] = await Promise.all([canReach(host), canReach(other)]);
-  if (own) return 'Mạng chập chờn: máy chủ đẩy vẫn tới được. Bấm “Gửi thử” lại.';
-  if (elsewhere) {
-    return `Mạng của máy tính này đang chặn ${host}. Nhờ phòng CNTT mở HTTPS (cổng 443) tới địa chỉ đó.`;
-  }
-  return `Máy tính này không tới được máy chủ đẩy của cả Apple lẫn Google: máy không có Internet hoặc bị mạng bệnh viện chặn. Nhờ phòng CNTT mở HTTPS (cổng 443) tới ${host}, hoặc cài tiện ích trên máy có Internet.`;
+export function pushResult(status) {
+  if (status >= 200 && status < 300) return 'sent';
+  if (status === 404 || status === 410) return 'gone';
+  return status === 429 || status >= 500 ? 'retry' : 'rejected';
 }
 
 const PREFIX = 'HC1-';

@@ -1,4 +1,5 @@
-import { explainFailure, parsePairingCode, sendPush, toB64u } from './lib/webpush.js';
+import { deliver, explainFailure } from './lib/deliver.js';
+import { parsePairingCode, toB64u } from './lib/webpush.js';
 import {
   alertsTitle,
   bellMessage,
@@ -37,7 +38,7 @@ const DAILY_HOUR = 7;
 const MAX_PAGES = 10;
 
 const DEFAULTS = {
-  config: { url: '', department: 'Tim mạch', local: true, daily: true, enabled: false },
+  config: { url: '', department: 'Tim mạch', local: true, daily: true, enabled: false, relay: null },
   devices: [],
   alerts: [],
   seen: {},
@@ -247,13 +248,13 @@ const active = (devices) => devices.filter((d) => d.status !== 'gone');
 
 /** Tin chưa tới được điện thoại nào thì giữ lại, lượt quét sau gửi tiếp. */
 async function flush() {
-  const { outbox, devices } = await load();
+  const { outbox, devices, config } = await load();
   if (!outbox.length) return;
   const results = await Promise.all(
     outbox.flatMap((m) =>
       m.to.map(async (deviceId) => {
         const device = devices.find((d) => d.id === deviceId);
-        const sent = device ? await sendPush(device, m.payload) : { result: 'gone' };
+        const sent = device ? await deliver(device, m.payload, config.relay) : { result: 'gone' };
         return { messageId: m.id, deviceId, ...sent };
       }),
     ),
@@ -283,12 +284,12 @@ async function flush() {
 
 /** Gửi ngay một tin không cần giữ lại (tin thử, tin sự cố). Trả về số máy đã nhận. */
 async function sendNow(payload, only) {
-  const { devices } = await load();
+  const { devices, config } = await load();
   const targets = only ? devices.filter((d) => d.id === only) : active(devices);
   if (!targets.length) return 0;
   const m = message(payload, []);
   const results = await Promise.all(
-    targets.map(async (d) => ({ id: d.id, ...(await sendPush(d, m.payload)) })),
+    targets.map(async (d) => ({ id: d.id, ...(await deliver(d, m.payload, config.relay)) })),
   );
   const sent = results.filter((r) => r.result === 'sent').length;
   await update((now) => ({
@@ -538,7 +539,20 @@ chrome.runtime.onInstalled.addListener(async ({ reason }) => {
 });
 chrome.action.onClicked.addListener(() => chrome.runtime.openOptionsPage());
 
-const whyNot = async (id) => explainFailure((await load()).devices.find((d) => d.id === id));
+async function whyNot(id) {
+  const { devices, config } = await load();
+  return explainFailure(devices.find((d) => d.id === id), config.relay);
+}
+
+/** Lưu nơi nhận mới rồi gửi tin thử. Cùng một điện thoại hay cùng một người Zalo thì thay bản cũ. */
+async function addDevice(fields, isSame) {
+  const device = { ...fields, id: crypto.randomUUID(), status: 'new', addedAt: Date.now() };
+  await update((s) => ({ devices: [...s.devices.filter((d) => !isSame(d)), device] }));
+  if (!(await sendNow(testMessage(), device.id))) {
+    throw new Error(`Đã lưu, nhưng chưa gửi được tin thử. ${await whyNot(device.id)}`);
+  }
+  await showBadge();
+}
 
 const commands = {
   async saveConfig(config) {
@@ -587,15 +601,11 @@ const commands = {
     await showAlerts(true);
   },
   async addDevice({ name, code }) {
-    const device = { ...parsePairingCode(code), id: crypto.randomUUID(), name, status: 'new', addedAt: Date.now() };
-    await update((s) => ({
-      // Cùng một điện thoại gửi mã mới thì thay mã cũ.
-      devices: [...s.devices.filter((d) => d.endpoint !== device.endpoint), device],
-    }));
-    if (!(await sendNow(testMessage(), device.id))) {
-      throw new Error(`Đã lưu điện thoại, nhưng chưa gửi được tin thử. ${await whyNot(device.id)}`);
-    }
-    await showBadge();
+    const phone = parsePairingCode(code);
+    await addDevice({ ...phone, name }, (d) => d.endpoint === phone.endpoint);
+  },
+  async addZalo({ name, token, chatId }) {
+    await addDevice({ kind: 'zalo', name, token, chatId }, (d) => d.kind === 'zalo' && d.chatId === chatId);
   },
   async removeDevice(id) {
     await update((s) => ({ devices: s.devices.filter((d) => d.id !== id) }));

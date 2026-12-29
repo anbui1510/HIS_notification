@@ -7,8 +7,9 @@ Webapp hội chẩn của bệnh viện chỉ hiện số đỏ ở biểu tư�
   lại mỗi 15 phút.
 - **Hiện cửa sổ nổi và thông báo của Windows** ghi khoa mời, giờ mời, khẩn hay không. Không hiện tên bệnh nhân.
 
-Mặc định tiện ích không gửi gì ra khỏi máy và không cần Internet. Phần [gửi về điện thoại](#gửi-thêm-về-điện-thoại-tùy-chọn)
-là tùy chọn, chỉ dùng khi phòng CNTT cho phép.
+Mặc định tiện ích không gửi gì ra khỏi máy và không cần Internet. Phần
+[gửi về điện thoại hoặc Zalo](#gửi-thêm-về-điện-thoại-hoặc-zalo-tùy-chọn-thử-nghiệm) là tùy chọn, chỉ dùng khi phòng
+CNTT cho phép.
 
 ## Cài đặt trên máy khoa
 
@@ -86,32 +87,71 @@ Tiện ích dò theo chữ hiện trên màn hình (“Khoa được mời:”, 
 cài đặt → **Tải khung trang**, rồi gửi tệp đó cho người sửa. Trong tệp, tên, mã hồ sơ và nội dung đã bị che. Phần cần sửa nằm trong
 [`extension/reader.js`](extension/reader.js).
 
-## Gửi thêm về điện thoại (tùy chọn)
+## Gửi thêm về điện thoại hoặc Zalo (tùy chọn, thử nghiệm)
 
-Chỉ dùng khi phòng CNTT cho phép máy khoa gửi thông báo ra ngoài. App nhận thông báo nằm ở [`docs/`](docs/), chạy trên
-GitHub Pages. Cách đẩy giống CHD Management v6 (web push), nhưng tiện ích gửi thẳng tới Apple / Google, không qua server.
+Chỉ dùng khi phòng CNTT cho phép máy khoa gửi thông báo ra ngoài, kể cả khi đi qua trạm chuyển tiếp. Trang cài đặt →
+**Gửi thêm về điện thoại hoặc Zalo**.
+
+| | Điện thoại (giống CHD Management v6) | Zalo |
+| --- | --- | --- |
+| Người nhận cần | Mở trang, thêm vào Màn hình chính, bật thông báo | Có Zalo, nhắn cho bot một lần |
+| Ai đọc được nội dung | Chỉ điện thoại nhận (mã hóa đầu cuối) | Điện thoại nhận và Zalo |
+| Chi phí | Không | Có gói miễn phí, giới hạn số tin mỗi tháng |
+| Máy khoa cần tới được | `web.push.apple.com` (iPhone), `fcm.googleapis.com` (Android) | `bot-api.zaloplatforms.com` |
+
+Chưa làm Viber vì bot Viber mới tạo phải trả phí duy trì hằng tháng.
+
+Tin gửi đi chỉ có tên khoa mời, khoa được mời, ngày giờ mời, mức khẩn. Mất mạng thì tin được giữ lại và gửi bù trong 12
+giờ.
+
+### Thử xem mạng cho đi đường nào
+
+Mở từng địa chỉ sau bằng Chrome trên máy khoa. Thấy chữ, kể cả chữ báo lỗi như `MethodNotAllowed`, `404`, `"ok":false`
+là **tới được**; Chrome báo không truy cập được trang web là **bị chặn**.
+
+| Địa chỉ | Tới được thì |
+| --- | --- |
+| `https://web.push.apple.com`, `https://fcm.googleapis.com` | Gửi thẳng về điện thoại |
+| `https://bot-api.zaloplatforms.com` | Gửi thẳng qua Zalo |
+| Địa chỉ trạm chuyển tiếp (xem dưới) | Gửi được cả hai qua trạm |
+
+### Điện thoại
+
+App nhận thông báo nằm ở [`docs/`](docs/), chạy trên GitHub Pages.
 
 1. Trên điện thoại, mở địa chỉ GitHub Pages của repo. iPhone: dùng Safari, **Chia sẻ → Thêm vào MH chính**, rồi mở app từ
    biểu tượng vừa thêm (cần iOS 16.4 trở lên).
 2. Bấm **Bật thông báo → Cho phép**, rồi **Gửi mã** hoặc **Chép mã** sang máy khoa.
-3. Trên trang cài đặt của tiện ích, mở mục **Gửi thêm về điện thoại**, điền tên, dán mã, bấm **Kết nối điện thoại** và
-   cho phép quyền Chrome hỏi.
+3. Ở mục **Thêm điện thoại**, điền tên, dán mã, bấm **Kết nối điện thoại** và cho phép quyền Chrome hỏi.
 
-Nội dung gửi đi là tên khoa mời, khoa được mời, ngày giờ mời, mức khẩn; được mã hóa đầu cuối nên Apple và Google không đọc
-được. Mất mạng thì tin được giữ lại và gửi bù trong 12 giờ.
+### Zalo
 
-### Khi không gửi được tới điện thoại
+1. Trong Zalo, tìm **Zalo Bot Manager → Tạo bot**. Tên phải bắt đầu bằng “Bot”. Zalo nhắn cho bạn **Bot Token**; ai có mã
+   này thì điều khiển được bot, đừng gửi cho người khác.
+2. Ở mục **Thêm Zalo**, dán mã, bấm **Kết nối Zalo**. Trang hiện một số có 6 chữ số.
+3. Trong 2 phút, người cần nhận tin mở bot trong Zalo và nhắn đúng số đó. Mỗi người làm một lần.
 
-Bấm **Gửi thử** ở trang cài đặt, tiện ích tự kiểm tra và ghi lý do. Thường gặp nhất là máy tính không ra được Internet
-hoặc mạng bệnh viện chặn. Máy tính của khoa cần đi ra được, bằng HTTPS (cổng 443):
+Nhóm Zalo: thêm bot vào nhóm rồi nhắn `@tên-bot` kèm số. Zalo ghi tính năng nhóm đang thử nghiệm nên có thể chưa dùng được.
 
-| Điện thoại | Địa chỉ cần mở |
-| --- | --- |
-| iPhone, iPad | `web.push.apple.com` |
-| Android | `fcm.googleapis.com` |
+### Trạm chuyển tiếp
 
-Tự kiểm tra bằng cách mở `https://web.push.apple.com` và `https://fcm.googleapis.com` trong Chrome của máy đó. Trang hiện
-chữ báo lỗi như `MethodNotAllowed` hay `404` là **tới được**; Chrome báo không truy cập được trang web là **bị chặn**.
+CHD Management v6 đẩy được về điện thoại vì máy chủ của nó gửi tin, máy tính bệnh viện chỉ cần mở được app. Trạm ở
+[`relay/server.js`](relay/server.js) làm đúng việc đó: máy khoa gửi tin tới trạm, trạm gửi tiếp tới Apple, Google hoặc
+Zalo. Phòng CNTT chỉ phải duyệt một địa chỉ.
+
+1. Trên Render: **New → Blueprint**, chọn repo này và nhánh có tệp `render.yaml`, bấm **Apply**.
+2. Mở dịch vụ `bao-hoi-chan`, chép địa chỉ `https://….onrender.com`; vào **Environment** chép `RELAY_KEY`.
+3. Trên máy khoa, mở địa chỉ đó bằng Chrome. Phải thấy “Trạm chuyển tiếp báo hội chẩn đang chạy.”
+4. Ở mục **Trạm chuyển tiếp**, dán địa chỉ và khóa, bấm **Kiểm tra và dùng trạm**. Điện thoại đã kết nối thì không cần lấy
+   mã lại.
+
+Trạm không lưu tin; nhật ký chỉ ghi tên máy chủ và mã trả lời. Trạm chỉ gửi tới dịch vụ đẩy và Zalo, không mở được trang
+khác. Gói miễn phí của Render ngủ sau khoảng 15 phút không dùng, nên tin đầu tiên có thể tới chậm một, hai phút. Chuông
+trên máy khoa không bị ảnh hưởng.
+
+### Khi không gửi được
+
+Bấm **Gửi thử** ở nơi nhận đó, tiện ích tự kiểm tra và ghi lý do.
 
 ## Kiểm thử
 

@@ -1,5 +1,5 @@
+import { checkRelay, originsFor, zalo } from './lib/deliver.js';
 import { PROBLEMS } from './lib/watch.js';
-import { PUSH_ORIGINS } from './lib/webpush.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -72,13 +72,19 @@ function renderStatus({ config, health = {}, devices = [] }) {
 const DEVICE_STATUS = {
   new: () => 'Chưa gửi được tin nào',
   ok: (d) => `Nhận tin gần nhất lúc ${time(d.lastOk)}`,
-  gone: () => 'Điện thoại đã gỡ app hoặc tắt thông báo. Mở app trên điện thoại, lấy mã mới rồi kết nối lại.',
+  gone: (d) =>
+    d.kind === 'zalo'
+      ? 'Bot không còn nhắn được cho người này. Gỡ rồi kết nối lại.'
+      : 'Điện thoại đã gỡ app hoặc tắt thông báo. Mở app trên điện thoại, lấy mã mới rồi kết nối lại.',
   error: (d) => `Lần gửi gần nhất bị lỗi (${d.detail || 'không rõ'})`,
 };
 
-async function allowPush() {
-  if (!(await chrome.permissions.request({ origins: PUSH_ORIGINS }))) {
-    throw new Error('Cần bấm “Cho phép” để tiện ích gửi được tới máy chủ thông báo của Apple và Google.');
+/** Trạm chuyển tiếp đang dùng; giữ sẵn vì Chrome chỉ cho hỏi quyền ngay trong cú bấm. */
+let relay = null;
+
+async function allow(kind, through = relay) {
+  if (!(await chrome.permissions.request({ origins: originsFor(kind, through) }))) {
+    throw new Error('Cần bấm “Cho phép” để tiện ích gửi được tin ra ngoài.');
   }
 }
 
@@ -96,7 +102,7 @@ function renderDevices(devices = []) {
       const test = el('button', 'Gửi thử', { type: 'button', className: 'quiet' });
       test.onclick = () =>
         run(test, $('pair-notice'), async () => {
-          await allowPush();
+          await allow(d.kind);
           await send('testDevice', d.id);
           return `Đã gửi tin thử tới ${d.name}.`;
         });
@@ -144,6 +150,8 @@ function renderLog(log = [], config) {
 async function render() {
   const data = await chrome.storage.local.get();
   if (data.config) data.config = { local: true, ...data.config };
+  relay = data.config?.relay ?? null;
+  $('relay-off').hidden = !relay;
   renderStatus(data);
   renderDevices(data.devices);
   renderLog(data.log, data.config);
@@ -173,12 +181,67 @@ $('pair').addEventListener('submit', (event) => {
   event.preventDefault();
   const name = $('name').value.trim();
   void run(event.submitter, $('pair-notice'), async () => {
-    await allowPush();
+    await allow('push');
     await send('addDevice', { name, code: $('code').value });
     $('pair').reset();
     return `Đã kết nối ${name}. Tin thử sẽ hiện trên điện thoại sau vài giây.`;
   });
 });
+/**
+ * Chờ người dùng nhắn đúng số đang hiện trên màn hình cho bot. Ai cũng tìm được bot,
+ * nên phải có số này mới biết là người đứng trước máy.
+ */
+async function waitForZalo(token, number) {
+  const until = Date.now() + 2 * 60_000;
+  while (Date.now() < until) {
+    const { ok, result, code, description } = await zalo(token, 'getUpdates', { timeout: '15' }, relay, 20_000);
+    if (code === 401) throw new Error('mã bot (token) không đúng.');
+    // 408: hết lượt chờ mà chưa có tin nào.
+    if (!ok && code !== 408) throw new Error(`Zalo trả lỗi ${code}: ${description}`);
+    const message = ok && [result].flat().find((e) => e?.message?.text?.split(/\s+/).includes(number))?.message;
+    if (message) return message;
+    await new Promise((r) => setTimeout(r, 1000));
+  }
+  throw new Error('chưa thấy ai nhắn số đó cho bot. Bấm “Kết nối Zalo” để thử lại.');
+}
+$('zalo').addEventListener('submit', (event) => {
+  event.preventDefault();
+  const notice = $('zalo-notice');
+  void run(event.submitter, notice, async () => {
+    await allow('zalo');
+    const token = $('token').value.trim();
+    const number = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1_000_000).padStart(6, '0');
+    delete notice.dataset.ok;
+    notice.textContent = `Trong 2 phút tới, mở Zalo và nhắn cho bot: ${number}`;
+    const { chat, from } = await waitForZalo(token, number).catch((err) => {
+      throw new Error(`Chưa kết nối được Zalo: ${err.message}`);
+    });
+    const name = chat.chat_type === 'GROUP' ? 'Nhóm Zalo' : `Zalo ${from.display_name}`;
+    await send('addZalo', { name, token, chatId: chat.id });
+    return `Đã kết nối ${name}. Bot vừa nhắn tin thử.`;
+  });
+});
+$('relay').addEventListener('submit', (event) => {
+  event.preventDefault();
+  void run(event.submitter, $('relay-notice'), async () => {
+    const url = new URL($('relay-url').value.trim());
+    if (url.protocol !== 'https:') throw new Error('Địa chỉ trạm phải bắt đầu bằng https://');
+    const next = { url: url.origin, key: $('relay-key').value.trim() };
+    await allow('push', next);
+    await checkRelay(next).catch((err) => {
+      throw new Error(`Chưa dùng được trạm: ${err.message}.`);
+    });
+    await send('saveConfig', { relay: next });
+    return 'Đã dùng trạm. Bấm “Gửi thử” ở từng nơi nhận để kiểm tra.';
+  });
+});
+$('relay-off').addEventListener('click', () =>
+  run($('relay-off'), $('relay-notice'), async () => {
+    await send('saveConfig', { relay: null });
+    $('relay').reset();
+    return 'Đã bỏ trạm, tin sẽ gửi thẳng.';
+  }),
+);
 $('daily').addEventListener('change', () =>
   run($('daily'), $('pair-notice'), () => send('saveConfig', { daily: $('daily').checked })),
 );
@@ -196,7 +259,10 @@ $('sample').addEventListener('click', () =>
 );
 
 chrome.storage.onChanged.addListener(() => void render());
-const { config } = await render();
+const { config, devices = [] } = await render();
+$('token').value = devices.find((d) => d.kind === 'zalo')?.token ?? '';
+$('relay-url').value = config?.relay?.url ?? '';
+$('relay-key').value = config?.relay?.key ?? '';
 $('url').value = config?.url ?? '';
 $('department').value = config?.department ?? 'Tim mạch';
 $('local').checked = config?.local ?? true;

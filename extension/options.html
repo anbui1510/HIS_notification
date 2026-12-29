@@ -64,12 +64,12 @@
       </section>
 
       <details id="phones">
-        <summary>Gửi thêm về điện thoại</summary>
+        <summary>Gửi thêm về điện thoại hoặc Zalo (thử nghiệm)</summary>
         <p>
-          Chỉ dùng khi phòng CNTT cho phép máy này gửi thông báo ra ngoài. Lần đầu kết nối, Chrome sẽ hỏi quyền liên
-          lạc với máy chủ thông báo của Apple và Google.
+          Chỉ dùng khi phòng CNTT cho phép máy này gửi thông báo ra ngoài. Tin gửi đi chỉ có khoa mời, giờ mời, mức khẩn.
         </p>
         <ul id="devices"></ul>
+        <h3>Thêm điện thoại</h3>
         <form id="pair">
           <label for="name">Tên người dùng máy</label>
           <input id="name" required maxlength="60" placeholder="BS. trực" autocomplete="off" />
@@ -77,6 +77,30 @@
           <textarea id="code" required rows="4" placeholder="HC1-…" spellcheck="false"></textarea>
           <div class="actions"><button type="submit">Kết nối điện thoại</button></div>
           <p class="notice" id="pair-notice" role="status"></p>
+        </form>
+        <h3>Thêm Zalo</h3>
+        <form id="zalo">
+          <label for="token">Mã bot (Bot Token)</label>
+          <input id="token" type="password" required autocomplete="off" spellcheck="false" />
+          <p class="hint">
+            Trong Zalo, tìm “Zalo Bot Manager”, chọn Tạo bot; Zalo nhắn mã về cho bạn. Zalo đọc được nội dung tin, khác
+            với tin gửi về điện thoại ở trên.
+          </p>
+          <div class="actions"><button type="submit">Kết nối Zalo</button></div>
+          <p class="notice" id="zalo-notice" role="status"></p>
+        </form>
+        <h3>Trạm chuyển tiếp</h3>
+        <p>Dùng khi mạng không cho máy này tới thẳng Apple, Google hay Zalo. Mọi tin sẽ đi qua một địa chỉ này.</p>
+        <form id="relay">
+          <label for="relay-url">Địa chỉ trạm</label>
+          <input id="relay-url" type="url" required placeholder="https://….onrender.com" />
+          <label for="relay-key">Khóa trạm (RELAY_KEY)</label>
+          <input id="relay-key" type="password" required autocomplete="off" spellcheck="false" />
+          <div class="actions">
+            <button type="submit">Kiểm tra và dùng trạm</button>
+            <button type="button" id="relay-off" class="quiet" hidden>Bỏ trạm</button>
+          </div>
+          <p class="notice" id="relay-notice" role="status"></p>
         </form>
         <label class="check">
           <input id="daily" type="checkbox" />

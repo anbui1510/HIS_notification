@@ -21,7 +21,7 @@ beforeEach(() => {
 
 test('mạng chặn máy chủ đẩy: nói rõ địa chỉ cần mở', async () => {
   const iphone = makePhone('https://web.push.apple.com/abc');
-  const blocked = await h.pair(iphone.code, 'Đã lưu điện thoại, nhưng');
+  const blocked = await h.pair(iphone.code, 'Đã lưu, nhưng');
   assert.match(blocked, /đang chặn web\.push\.apple\.com/);
   const id = (await h.store()).devices.find((d) => d.endpoint === iphone.endpoint).id;
   assert.match(await h.settings.textContent('#devices'), /không kết nối được tới web\.push\.apple\.com/);

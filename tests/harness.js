@@ -25,13 +25,22 @@ export function selfSigned(dir) {
   return { cert: fs.readFileSync(cert), key: fs.readFileSync(key) };
 }
 
-export async function startAll() {
+/** `servers`: máy chủ https giả thêm vào, dạng { 'ten.mien': (req, res) => … }. */
+export async function startAll({ servers = {} } = {}) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'hc-'));
   const web = await startWebapp();
   const phone = makePhone();
   const h = { app: web.app, phone, inbox: [], pushStatus: 201, pushDown: false };
 
-  const push = https.createServer(selfSigned(tmp), (req, res) => {
+  const tls = selfSigned(tmp);
+  const extra = await Promise.all(
+    Object.entries(servers).map(async ([host, handler]) => {
+      const server = https.createServer(tls, handler);
+      await new Promise((r) => server.listen(0, '127.0.0.1', r));
+      return { host, server };
+    }),
+  );
+  const push = https.createServer(tls, (req, res) => {
     if (h.pushDown) return req.socket.destroy();
     if (req.method !== 'POST') return res.writeHead(404).end();
     const parts = [];
@@ -47,7 +56,7 @@ export async function startAll() {
   const ext = path.join(tmp, 'ext');
   fs.cpSync(path.join(root, 'extension'), ext, { recursive: true });
   const manifest = JSON.parse(fs.readFileSync(path.join(ext, 'manifest.json')));
-  manifest.host_permissions = ['http://giaoban.test/*', ...PUSH_ORIGINS];
+  manifest.host_permissions = ['http://giaoban.test/*', ...PUSH_ORIGINS, ...extra.map(({ host }) => `https://${host}/*`)];
   fs.writeFileSync(path.join(ext, 'manifest.json'), JSON.stringify(manifest));
 
   const context = await chromium.launchPersistentContext(path.join(tmp, 'profile'), {
@@ -55,7 +64,7 @@ export async function startAll() {
     args: [
       `--disable-extensions-except=${ext}`,
       `--load-extension=${ext}`,
-      `--host-resolver-rules=MAP giaoban.test:80 127.0.0.1:${web.port}, MAP fcm.googleapis.com:443 127.0.0.1:${push.address().port}, MAP web.push.apple.com ~NOTFOUND`,
+      `--host-resolver-rules=${extra.map(({ host, server }) => `MAP ${host}:443 127.0.0.1:${server.address().port}, `).join('')}MAP giaoban.test:80 127.0.0.1:${web.port}, MAP fcm.googleapis.com:443 127.0.0.1:${push.address().port}, MAP web.push.apple.com ~NOTFOUND`,
       '--ignore-certificate-errors',
       '--no-proxy-server',
     ],
@@ -103,6 +112,7 @@ export async function startAll() {
       await context.close();
       web.close();
       push.close();
+      for (const { server } of extra) server.close();
       fs.rmSync(tmp, { recursive: true, force: true });
     },
   });

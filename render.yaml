@@ -1,0 +1,15 @@
+# Trạm chuyển tiếp (tùy chọn, thử nghiệm). Render: New → Blueprint → chọn repo và nhánh này.
+services:
+  - type: web
+    name: bao-hoi-chan
+    runtime: node
+    plan: free
+    region: singapore
+    buildCommand: 'true'
+    startCommand: node relay/server.js
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: '22'
+      - key: RELAY_KEY
+        generateValue: true

@@ -87,3 +87,4 @@ ul, ol { list-style: none; }
 details { margin-top: 2.25rem; border-top: 1px solid var(--line); padding-top: 1rem; }
 summary { font-size: 1.125rem; font-weight: 700; cursor: pointer; }
 details p, details ul { margin-top: 0.75rem; }
+details h3 { margin: 2rem 0 0; font-size: 1rem; }

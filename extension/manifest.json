@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Báo hội chẩn",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "description": "Theo dõi trang Hội chẩn liên khoa, báo bằng chuông và cửa sổ nổi trên máy này khi khoa có phiếu mời mới. Mặc định không gửi gì ra ngoài.",
   "minimum_chrome_version": "120",
   "background": {
